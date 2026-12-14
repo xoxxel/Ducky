@@ -1,5 +1,25 @@
-import { useEffect, useMemo, useState } from "react";
-import { Check, ChevronDown, Clock3, Copy, FileImage, Plus, Trash2, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  ArrowUpRight,
+  Check,
+  ChevronDown,
+  Copy,
+  FileDown,
+  FileImage,
+  FileUp,
+  Folder as FolderIcon,
+  FolderInput,
+  FolderPlus,
+  HardDrive,
+  History,
+  LayoutGrid,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Trash2,
+  X,
+} from "lucide-react";
+import { DEVICE_FOLDER_LABEL, deviceFilesAvailable, isNativeApp } from "@/studio/device-files";
 import { DocPreview } from "@/components/studio/doc-preview";
 import { FORMATS, formatById } from "@/studio/formats";
 import { TEMPLATES, type Template } from "@/studio/templates";
@@ -9,8 +29,27 @@ import type { ProjectRecord } from "@/studio/types";
 export function HomeView() {
   const projects = useStudio((state) => state.projects);
   const booted = useStudio((state) => state.booted);
-  const [pendingDelete, setPendingDelete] = useState<string | null>(null);
+  const folders = useStudio((state) => state.folders);
+  const folderId = useStudio((state) => state.folderId);
   const [creating, setCreating] = useState(false);
+  const [actionsFor, setActionsFor] = useState<string | null>(null);
+  const [folderEdit, setFolderEdit] = useState<{ id: string | null } | null>(null);
+  const importRef = useRef<HTMLInputElement>(null);
+  const currentFolder = folders.find((folder) => folder.id === folderId) ?? null;
+  const visible = currentFolder ? projects.filter((project) => project.folderId === currentFolder.id) : projects;
+  const recent = projects.slice(0, 8);
+  const native = isNativeApp();
+  const files = deviceFilesAvailable();
+
+  async function onImport(list: FileList | null) {
+    for (const file of Array.from(list ?? [])) {
+      try {
+        await useStudio.getState().importFile(await file.text());
+      } catch {
+        useStudio.getState().showToast(`Couldn’t read ${file.name}.`);
+      }
+    }
+  }
 
   return (
     <div className="min-h-dvh bg-bg text-fg lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
@@ -34,14 +73,20 @@ export function HomeView() {
           New design
         </button>
 
-        <nav aria-label="Workspace navigation" className="mt-8 flex flex-col gap-1">
-          <NavLink href="#recent" icon={<Clock3 className="size-4" />} label="Recent designs" active />
+        <nav aria-label="Folders" className="mt-8 flex flex-col gap-1">
+          <NavButton icon={<LayoutGrid className="size-4" />} label="All designs" count={projects.length} active={!currentFolder} onClick={() => useStudio.getState().setFolder(null)} />
+          {folders.map((folder) => (
+            <NavButton
+              key={folder.id}
+              icon={<FolderIcon className="size-4" />}
+              label={folder.name}
+              count={projects.filter((project) => project.folderId === folder.id).length}
+              active={currentFolder?.id === folder.id}
+              onClick={() => useStudio.getState().setFolder(folder.id)}
+            />
+          ))}
+          <NavButton icon={<FolderPlus className="size-4" />} label="New folder" onClick={() => setFolderEdit({ id: null })} />
         </nav>
-
-        <div className="mt-auto rounded-md bg-surface px-3 py-3 shadow-ring">
-          <p className="text-xs font-medium text-fg">Private by design</p>
-          <p className="mt-1 text-xs leading-relaxed text-muted">Your projects are saved in this browser.</p>
-        </div>
       </aside>
 
       <div id="workspace" className="min-w-0">
@@ -52,14 +97,30 @@ export function HomeView() {
             </span>
             <span className="text-sm font-semibold tracking-tight">Ducky</span>
           </div>
-          <p className="hidden text-sm font-medium text-muted lg:block">Workspace <span className="px-1.5 text-faint">/</span> Designs</p>
-          <div className="flex items-center gap-2 text-xs text-muted">
-            <span className="size-1.5 rounded-full bg-accent" aria-hidden="true" />
-            Saved on this device
+          <p className="hidden text-sm font-medium text-muted lg:block">
+            Workspace <span className="px-1.5 text-faint">/</span> {currentFolder ? currentFolder.name : "All designs"}
+          </p>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => importRef.current?.click()}
+              className="flex h-10 items-center gap-1.5 rounded-md px-2.5 text-xs text-muted hover:bg-elevated hover:text-fg"
+            >
+              <FileUp className="size-4" aria-hidden="true" />
+              Import
+            </button>
+            <button
+              type="button"
+              onClick={() => void useStudio.getState().backup(currentFolder ? visible.map((project) => project.id) : undefined)}
+              className="flex h-10 items-center gap-1.5 rounded-md px-2.5 text-xs text-muted hover:bg-elevated hover:text-fg"
+            >
+              <FileDown className="size-4" aria-hidden="true" />
+              Back up
+            </button>
           </div>
         </header>
 
-        <main className="mx-auto flex w-full max-w-7xl flex-col gap-8 px-4 py-6 pb-16 sm:px-6 lg:gap-12 lg:px-10 lg:py-10">
+        <main className="mx-auto flex w-full max-w-7xl flex-col gap-7 px-4 py-6 pb-16 sm:px-6 lg:gap-10 lg:px-10 lg:py-10">
           <section aria-labelledby="welcome-title" className="flex items-center gap-4 rounded-2xl bg-surface p-4 shadow-ring sm:p-6">
             <div className="min-w-0 flex-1">
               <p className="text-xs font-medium uppercase tracking-[0.16em] text-accent">Your creative workspace</p>
@@ -70,7 +131,7 @@ export function HomeView() {
                 className="mt-4 inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-fg px-5 text-sm font-semibold text-bg transition-opacity hover:opacity-90 active:opacity-80"
               >
                 <Plus className="size-4" aria-hidden="true" />
-                New design
+                New design{currentFolder ? ` in ${currentFolder.name}` : ""}
               </button>
             </div>
             <img
@@ -80,43 +141,129 @@ export function HomeView() {
             />
           </section>
 
-          <section id="recent" aria-labelledby="recent-title" className="scroll-mt-20">
-            <SectionHeading
-              icon={<Clock3 className="size-4" />}
-              title="Recent designs"
-              description="Pick up where you left off."
-            />
+          {!currentFolder && recent.length > 1 ? (
+            <section aria-labelledby="recent-title">
+              <h2 id="recent-title" className="flex items-center gap-2 text-sm font-semibold tracking-tight">
+                <History className="size-4 text-accent" aria-hidden="true" />
+                Recent
+              </h2>
+              <div className="-mx-4 mt-3 flex snap-x gap-3 overflow-x-auto px-4 pb-1 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0">
+                {recent.map((project) => (
+                  <button
+                    key={project.id}
+                    type="button"
+                    onClick={() => useStudio.getState().openProject(project.id)}
+                    className="w-28 shrink-0 snap-start text-left"
+                  >
+                    <span className="flex h-28 items-center justify-center overflow-hidden rounded-xl bg-stage ring-1 ring-inset ring-line">
+                      {project.thumb ? <img src={project.thumb} alt="" className="max-h-[86%] max-w-[86%] rounded-[3px]" /> : <FileImage className="size-5 text-faint" aria-hidden="true" />}
+                    </span>
+                    <span className="mt-1.5 block truncate text-xs font-medium text-fg">{project.title}</span>
+                    <span className="block text-[11px] text-faint">{relativeTime(project.updatedAt)}</span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          ) : null}
+
+          <section id="recent" aria-labelledby="projects-title" className="scroll-mt-20">
+            <div className="flex items-center justify-between gap-3">
+              <h2 id="projects-title" className="flex min-w-0 items-center gap-2 text-lg font-semibold tracking-tight">
+                {currentFolder ? <FolderIcon className="size-4 shrink-0 text-accent" aria-hidden="true" /> : <LayoutGrid className="size-4 shrink-0 text-accent" aria-hidden="true" />}
+                <span className="truncate">{currentFolder ? currentFolder.name : "Projects"}</span>
+              </h2>
+              {currentFolder ? (
+                <button
+                  type="button"
+                  onClick={() => setFolderEdit({ id: currentFolder.id })}
+                  className="flex h-10 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-xs text-muted hover:bg-elevated hover:text-fg"
+                >
+                  <Pencil className="size-3.5" aria-hidden="true" />
+                  Folder
+                </button>
+              ) : null}
+            </div>
+
+            <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1 sm:-mx-6 sm:px-6 lg:hidden" role="tablist" aria-label="Folders">
+              <FolderChip label="All" count={projects.length} active={!currentFolder} onClick={() => useStudio.getState().setFolder(null)} />
+              {folders.map((folder) => (
+                <FolderChip
+                  key={folder.id}
+                  label={folder.name}
+                  count={projects.filter((project) => project.folderId === folder.id).length}
+                  active={currentFolder?.id === folder.id}
+                  onClick={() => useStudio.getState().setFolder(folder.id)}
+                />
+              ))}
+              <button
+                type="button"
+                onClick={() => setFolderEdit({ id: null })}
+                className="flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-dashed border-line-strong px-3 text-xs text-muted hover:text-fg"
+              >
+                <FolderPlus className="size-3.5" aria-hidden="true" />
+                Folder
+              </button>
+            </div>
+
             {!booted ? (
               <p className="mt-5 text-sm text-muted" role="status">Loading designs…</p>
-            ) : projects.length === 0 ? (
-              <div className="mt-5 flex flex-col items-center rounded-lg bg-surface px-5 py-10 text-center shadow-ring sm:py-12">
+            ) : visible.length === 0 ? (
+              <div className="mt-4 flex flex-col items-center rounded-2xl bg-surface px-5 py-10 text-center shadow-ring sm:py-12">
                 <span className="flex size-11 items-center justify-center rounded-md bg-elevated text-muted">
-                  <FileImage className="size-5" aria-hidden="true" />
+                  {currentFolder ? <FolderIcon className="size-5" aria-hidden="true" /> : <FileImage className="size-5" aria-hidden="true" />}
                 </span>
-                <p className="mt-4 text-sm font-medium text-fg">Your workspace is ready</p>
-                <p className="mt-1 max-w-sm text-sm leading-relaxed text-muted">Pick a size or a ready-made template to make your first design.</p>
+                <p className="mt-4 text-sm font-medium text-fg">{currentFolder ? "This folder is empty" : "Your workspace is ready"}</p>
+                <p className="mt-1 max-w-sm text-sm leading-relaxed text-muted">
+                  {currentFolder
+                    ? "Create a design here, or move designs in from their ⋯ menu."
+                    : "Pick a size or a ready-made template to make your first design."}
+                </p>
                 <button type="button" onClick={() => setCreating(true)} className="mt-4 inline-flex h-11 items-center gap-2 rounded-md bg-elevated px-4 text-sm font-medium text-fg transition-colors hover:bg-raised">
                   <Plus className="size-4" aria-hidden="true" />
-                  Start designing
+                  New design
                 </button>
               </div>
             ) : (
-              <ul className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
-                {projects.map((project) => (
-                  <RecentRow
+              <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+                {visible.map((project) => (
+                  <ProjectCard
                     key={project.id}
                     project={project}
-                    pending={pendingDelete === project.id}
-                    onAskDelete={() => setPendingDelete(project.id)}
-                    onCancel={() => setPendingDelete(null)}
+                    folderName={!currentFolder && project.folderId ? folders.find((folder) => folder.id === project.folderId)?.name : undefined}
+                    onMore={() => setActionsFor(project.id)}
                   />
                 ))}
               </ul>
             )}
           </section>
+
+          <section className="flex items-start gap-3 rounded-2xl bg-surface/60 p-4 text-xs leading-relaxed text-muted ring-1 ring-inset ring-line">
+            <HardDrive className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden="true" />
+            <p>
+              {files
+                ? `Every design is also saved as a file on this phone in ${DEVICE_FOLDER_LABEL}. Use Back up to keep a single file you can store anywhere, and Import to bring designs back.`
+                : native
+                  ? "Designs are saved inside the app. Use Back up to keep a copy as a file — you can Import it again anytime, even after reinstalling."
+                  : "Designs are saved in this browser. Use Back up to download a file you can Import again on any device."}
+            </p>
+          </section>
         </main>
       </div>
+
+      <input
+        ref={importRef}
+        type="file"
+        multiple
+        accept={native ? undefined : ".ducky,.json,application/json"}
+        className="hidden"
+        onChange={(event) => {
+          void onImport(event.target.files);
+          event.target.value = "";
+        }}
+      />
       {creating ? <CreateSheet onClose={() => setCreating(false)} /> : null}
+      {actionsFor ? <ProjectActions projectId={actionsFor} onClose={() => setActionsFor(null)} onNewFolder={() => setFolderEdit({ id: null })} /> : null}
+      {folderEdit ? <FolderDialog folderId={folderEdit.id} onClose={() => setFolderEdit(null)} /> : null}
     </div>
   );
 }
@@ -275,47 +422,45 @@ function SizeTile({
   );
 }
 
-function SectionHeading({
+function NavButton({
   icon,
-  title,
-  description,
-  action,
+  label,
+  count,
+  active = false,
+  onClick,
 }: {
-  icon: React.ReactNode;
-  title: string;
-  description: string;
-  action?: React.ReactNode;
+  icon: ReactNode;
+  label: string;
+  count?: number;
+  active?: boolean;
+  onClick: () => void;
 }) {
   return (
-    <div className="flex items-end justify-between gap-4">
-      <div>
-        <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight sm:text-xl">
-          <span className="text-accent">{icon}</span>
-          {title}
-        </h2>
-        <p className="mt-1 text-sm leading-relaxed text-muted">{description}</p>
-      </div>
-      {action ? <div className="hidden shrink-0 sm:block">{action}</div> : null}
-    </div>
+    <button
+      type="button"
+      onClick={onClick}
+      aria-current={active ? "page" : undefined}
+      className={`flex min-h-11 items-center gap-3 rounded-md px-3 text-left text-sm transition-colors ${active ? "bg-elevated font-medium text-fg" : "text-muted hover:bg-elevated hover:text-fg"}`}
+    >
+      <span className={active ? "text-accent" : "text-faint"}>{icon}</span>
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {count !== undefined ? <span className="text-xs tabular-nums text-faint">{count}</span> : null}
+    </button>
   );
 }
 
-function NavLink({
-  href,
-  icon,
-  label,
-  active = false,
-}: {
-  href: string;
-  icon: React.ReactNode;
-  label: string;
-  active?: boolean;
-}) {
+function FolderChip({ label, count, active, onClick }: { label: string; count: number; active: boolean; onClick: () => void }) {
   return (
-    <a href={href} aria-current={active ? "page" : undefined} className={`flex min-h-11 items-center gap-3 rounded-md px-3 text-sm transition-colors ${active ? "bg-elevated font-medium text-fg" : "text-muted hover:bg-elevated hover:text-fg"}`}>
-      <span className={active ? "text-accent" : "text-faint"}>{icon}</span>
-      {label}
-    </a>
+    <button
+      type="button"
+      role="tab"
+      aria-selected={active}
+      onClick={onClick}
+      className={`flex h-9 max-w-48 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-xs font-medium transition-colors ${active ? "bg-fg text-bg" : "bg-surface text-muted ring-1 ring-inset ring-line hover:text-fg"}`}
+    >
+      <span className="truncate">{label}</span>
+      <span className={`tabular-nums ${active ? "text-bg/60" : "text-faint"}`}>{count}</span>
+    </button>
   );
 }
 
@@ -338,50 +483,247 @@ function TemplateCard({ template }: { template: Template }) {
   );
 }
 
-function RecentRow({
-  project,
-  pending,
-  onAskDelete,
-  onCancel,
-}: {
-  project: ProjectRecord;
-  pending: boolean;
-  onAskDelete: () => void;
-  onCancel: () => void;
-}) {
+function ProjectCard({ project, folderName, onMore }: { project: ProjectRecord; folderName?: string; onMore: () => void }) {
   return (
-    <li className="flex min-w-0 items-center gap-2 rounded-lg bg-surface px-2 py-2 shadow-ring transition-colors hover:bg-elevated">
-      <button
-        type="button"
-        onClick={() => useStudio.getState().openProject(project.id)}
-        className="flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-md text-left"
-      >
-        <span className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-md bg-stage shadow-ring">
-          {project.thumb ? <img src={project.thumb} alt="" className="max-h-full max-w-full" /> : <FileImage className="size-5 text-faint" aria-hidden="true" />}
+    <li className="relative min-w-0">
+      <button type="button" onClick={() => useStudio.getState().openProject(project.id)} className="block w-full text-left">
+        <span className="flex h-40 items-center justify-center overflow-hidden rounded-xl bg-stage ring-1 ring-inset ring-line sm:h-44">
+          {project.thumb ? (
+            <img src={project.thumb} alt="" className="max-h-[84%] max-w-[84%] rounded-[3px] shadow-ring" />
+          ) : (
+            <FileImage className="size-6 text-faint" aria-hidden="true" />
+          )}
         </span>
-        <span className="min-w-0">
-          <span className="block truncate text-sm font-medium">{project.title}</span>
-          <span className="mt-1 block text-xs text-faint">
-            {project.width}×{project.height} <span aria-hidden="true">·</span> {relativeTime(project.updatedAt)}
-          </span>
+        <span className="mt-2 block truncate pr-9 text-sm font-medium text-fg">{project.title}</span>
+        <span className="mt-0.5 flex min-w-0 items-center gap-1 pr-9 text-[11px] text-faint">
+          {folderName ? (
+            <>
+              <FolderIcon className="size-3 shrink-0" aria-hidden="true" />
+              <span className="truncate">{folderName}</span>
+              <span aria-hidden="true">·</span>
+            </>
+          ) : null}
+          <span className="shrink-0">{relativeTime(project.updatedAt)}</span>
         </span>
       </button>
-      {pending ? (
-        <span className="flex items-center gap-1">
-          <button type="button" onClick={() => { void useStudio.getState().deleteProject(project.id); onCancel(); }} className="min-h-10 rounded-md px-2 text-sm text-danger hover:bg-bg">Delete</button>
-          <button type="button" onClick={onCancel} className="min-h-10 rounded-md px-2 text-sm text-muted hover:bg-bg">Cancel</button>
-        </span>
-      ) : (
-        <span className="flex items-center">
-          <button type="button" aria-label="Duplicate design" onClick={() => void useStudio.getState().duplicateProject(project.id)} className="flex size-10 items-center justify-center rounded-md text-faint transition-colors hover:bg-bg hover:text-fg">
-            <Copy className="size-4" />
-          </button>
-          <button type="button" aria-label="Delete design" onClick={onAskDelete} className="flex size-10 items-center justify-center rounded-md text-faint transition-colors hover:bg-bg hover:text-danger">
-            <Trash2 className="size-4" />
-          </button>
-        </span>
-      )}
+      <button
+        type="button"
+        aria-label={`More actions for ${project.title}`}
+        onClick={onMore}
+        className="absolute bottom-0 right-0 flex size-10 items-center justify-center rounded-lg text-muted hover:bg-elevated hover:text-fg"
+      >
+        <MoreHorizontal className="size-5" />
+      </button>
     </li>
+  );
+}
+
+function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = overflow;
+    };
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-40 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={title}>
+      <button type="button" aria-label="Close" className="absolute inset-0 cursor-default bg-black/55" onClick={onClose} />
+      <div className="relative flex max-h-[88svh] w-full max-w-md flex-col rounded-t-3xl bg-surface shadow-pop sm:rounded-3xl">
+        <span className="absolute left-1/2 top-2 h-1 w-10 -translate-x-1/2 rounded-full bg-line-strong sm:hidden" aria-hidden="true" />
+        <div className="flex shrink-0 items-center justify-between gap-2 px-5 pb-1 pt-4">
+          <h2 className="min-w-0 truncate text-base font-semibold tracking-tight">{title}</h2>
+          <button type="button" aria-label="Close" onClick={onClose} className="flex size-11 shrink-0 items-center justify-center rounded-full text-muted hover:bg-elevated hover:text-fg">
+            <X className="size-5" />
+          </button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-dock">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+function SheetItem({ icon, label, onClick, danger, trailing }: { icon: ReactNode; label: string; onClick: () => void; danger?: boolean; trailing?: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-sm hover:bg-elevated active:bg-elevated ${danger ? "text-danger" : "text-fg"}`}
+    >
+      <span className={danger ? "text-danger" : "text-muted"}>{icon}</span>
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {trailing}
+    </button>
+  );
+}
+
+function ProjectActions({ projectId, onClose, onNewFolder }: { projectId: string; onClose: () => void; onNewFolder: () => void }) {
+  const project = useStudio((state) => state.projects.find((item) => item.id === projectId));
+  const folders = useStudio((state) => state.folders);
+  const [title, setTitle] = useState(project?.title ?? "");
+  const [view, setView] = useState<"main" | "move" | "delete">("main");
+  if (!project) return null;
+  const store = useStudio.getState;
+
+  function saveTitle() {
+    if (title.trim() && title.trim() !== project!.title) void store().renameProject(project!.id, title);
+  }
+
+  return (
+    <Sheet title={view === "move" ? "Move to folder" : view === "delete" ? "Delete design?" : "Design"} onClose={() => {
+      saveTitle();
+      onClose();
+    }}>
+      {view === "main" ? (
+        <div className="flex flex-col gap-1 pb-2">
+          <div className="flex items-center gap-3 px-2 pb-3">
+            <span className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-stage ring-1 ring-inset ring-line">
+              {project.thumb ? <img src={project.thumb} alt="" className="max-h-[86%] max-w-[86%]" /> : <FileImage className="size-5 text-faint" aria-hidden="true" />}
+            </span>
+            <label className="min-w-0 flex-1">
+              <span className="text-xs text-faint">Name</span>
+              <input
+                value={title}
+                maxLength={80}
+                aria-label="Design name"
+                onChange={(event) => setTitle(event.target.value)}
+                onBlur={saveTitle}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") event.currentTarget.blur();
+                }}
+                className="mt-1 h-10 w-full rounded-lg bg-bg px-3 text-sm text-fg ring-1 ring-inset ring-line focus-visible:ring-accent"
+              />
+              <span className="mt-1 block text-[11px] tabular-nums text-faint">
+                {project.width}×{project.height} · edited {relativeTime(project.updatedAt).toLowerCase()}
+              </span>
+            </label>
+          </div>
+          <SheetItem icon={<ArrowUpRight className="size-4" />} label="Open" onClick={() => {
+            saveTitle();
+            onClose();
+            store().openProject(project.id);
+          }} />
+          <SheetItem
+            icon={<FolderInput className="size-4" />}
+            label="Move to folder"
+            trailing={<span className="max-w-32 truncate text-xs text-faint">{folders.find((folder) => folder.id === project.folderId)?.name ?? "None"}</span>}
+            onClick={() => setView("move")}
+          />
+          <SheetItem icon={<Copy className="size-4" />} label="Duplicate" onClick={() => {
+            void store().duplicateProject(project.id);
+            onClose();
+          }} />
+          <SheetItem icon={<FileDown className="size-4" />} label="Save as file" onClick={() => {
+            void store().backup([project.id]);
+            onClose();
+          }} />
+          <div className="mx-3 my-1 h-px bg-line" />
+          <SheetItem icon={<Trash2 className="size-4" />} label="Delete" danger onClick={() => setView("delete")} />
+        </div>
+      ) : null}
+      {view === "move" ? (
+        <div className="flex flex-col gap-1 pb-2">
+          <SheetItem
+            icon={<LayoutGrid className="size-4" />}
+            label="No folder"
+            trailing={!project.folderId ? <Check className="size-4 text-accent" /> : null}
+            onClick={() => {
+              void store().moveProject(project.id, null);
+              onClose();
+            }}
+          />
+          {folders.map((folder) => (
+            <SheetItem
+              key={folder.id}
+              icon={<FolderIcon className="size-4" />}
+              label={folder.name}
+              trailing={project.folderId === folder.id ? <Check className="size-4 text-accent" /> : null}
+              onClick={() => {
+                void store().moveProject(project.id, folder.id);
+                onClose();
+              }}
+            />
+          ))}
+          <SheetItem icon={<FolderPlus className="size-4" />} label="New folder…" onClick={() => {
+            onClose();
+            onNewFolder();
+          }} />
+        </div>
+      ) : null}
+      {view === "delete" ? (
+        <div className="flex flex-col gap-3 px-2 pb-3">
+          <p className="text-sm leading-relaxed text-muted">“{project.title}” will be removed from this phone, including its file copy. Back it up first if you might need it.</p>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" onClick={() => setView("main")} className="h-12 rounded-xl text-sm text-fg ring-1 ring-inset ring-line hover:bg-elevated">Cancel</button>
+            <button type="button" onClick={() => {
+              void store().deleteProject(project.id);
+              onClose();
+            }} className="h-12 rounded-xl bg-danger/15 text-sm font-semibold text-danger hover:bg-danger/25">Delete</button>
+          </div>
+        </div>
+      ) : null}
+    </Sheet>
+  );
+}
+
+function FolderDialog({ folderId, onClose }: { folderId: string | null; onClose: () => void }) {
+  const folder = useStudio((state) => state.folders.find((item) => item.id === folderId) ?? null);
+  const count = useStudio((state) => state.projects.filter((item) => folderId && item.folderId === folderId).length);
+  const [name, setName] = useState(folder?.name ?? "");
+  const [confirming, setConfirming] = useState(false);
+  const clean = name.trim();
+  return (
+    <Sheet title={folder ? "Edit folder" : "New folder"} onClose={onClose}>
+      <form
+        className="flex flex-col gap-3 px-2 pb-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!clean) return;
+          if (folder) useStudio.getState().renameFolder(folder.id, clean);
+          else useStudio.getState().createFolder(clean);
+          onClose();
+        }}
+      >
+        <input
+          autoFocus
+          value={name}
+          maxLength={40}
+          placeholder="Folder name"
+          aria-label="Folder name"
+          onChange={(event) => setName(event.target.value)}
+          className="h-12 rounded-xl bg-bg px-4 text-sm text-fg ring-1 ring-inset ring-line focus-visible:ring-accent"
+        />
+        <button type="submit" disabled={!clean} className="h-12 rounded-xl bg-fg text-sm font-semibold text-bg disabled:opacity-40">
+          {folder ? "Save" : "Create folder"}
+        </button>
+        {folder ? (
+          confirming ? (
+            <div className="flex flex-col gap-2 rounded-xl bg-bg p-3 ring-1 ring-inset ring-line">
+              <p className="text-xs leading-relaxed text-muted">
+                Delete “{folder.name}”? {count ? `Its ${count} design${count === 1 ? "" : "s"} stay in All designs.` : "It’s empty."}
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <button type="button" onClick={() => setConfirming(false)} className="h-10 rounded-lg text-sm text-fg ring-1 ring-inset ring-line">Cancel</button>
+                <button type="button" onClick={() => {
+                  useStudio.getState().deleteFolder(folder.id);
+                  onClose();
+                }} className="h-10 rounded-lg bg-danger/15 text-sm font-semibold text-danger">Delete folder</button>
+              </div>
+            </div>
+          ) : (
+            <button type="button" onClick={() => setConfirming(true)} className="flex h-11 items-center justify-center gap-2 rounded-xl text-sm text-danger hover:bg-elevated">
+              <Trash2 className="size-4" aria-hidden="true" />
+              Delete folder
+            </button>
+          )
+        ) : null}
+      </form>
+    </Sheet>
   );
 }
 

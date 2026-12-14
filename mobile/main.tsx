@@ -7,6 +7,7 @@ import "../src/styles.css";
 
 export function DuckyApp() {
   const mode = useStudio((state) => state.mode);
+  const toast = useStudio((state) => state.toast);
 
   useEffect(() => {
     void useStudio.getState().boot();
@@ -22,7 +23,19 @@ export function DuckyApp() {
     };
   }, []);
 
-  return mode === "edit" ? <EditorView /> : <HomeView />;
+  return (
+    <>
+      {mode === "edit" ? <EditorView /> : <HomeView />}
+      {toast ? (
+        <div
+          role="status"
+          className="pointer-events-none fixed bottom-44 left-1/2 z-50 max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-md bg-fg px-3 py-2 text-center text-sm text-bg shadow-pop"
+        >
+          {toast}
+        </div>
+      ) : null}
+    </>
+  );
 }
 
 const root = document.getElementById("root");

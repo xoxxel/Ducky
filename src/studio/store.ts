@@ -1,6 +1,14 @@
 import { create } from "zustand";
 import { formatById } from "@/studio/formats";
 import { FONT_FAMILIES, fontOptionFor } from "@/studio/fonts";
+import {
+  deleteDesignFile,
+  parseDuckyFile,
+  readDeviceLibrary,
+  saveBackup,
+  writeDesignFile,
+  writeLibraryFile,
+} from "@/studio/device-files";
 import { idbAll, idbDelete, idbPut } from "@/studio/idb";
 import { isLight, uid } from "@/studio/palette";
 import { groupLayout, measure, renderThumb } from "@/studio/render";
@@ -9,6 +17,7 @@ import type {
   AlignEdge,
   ChildLayer,
   DesignDoc,
+  Folder,
   FontName,
   GroupAlign,
   GroupLayer,
@@ -27,6 +36,9 @@ type StudioState = {
   booting: boolean;
   fontsReady: boolean;
   projects: ProjectRecord[];
+  folders: Folder[];
+  /** Folder shown in the library; null = all designs. New designs go here. */
+  folderId: string | null;
   mode: "home" | "edit";
   doc: DesignDoc | null;
   selectedId: string | null;
@@ -43,6 +55,14 @@ type StudioState = {
   closeEditor: () => void;
   duplicateProject: (id: string) => Promise<void>;
   deleteProject: (id: string) => Promise<void>;
+  setFolder: (id: string | null) => void;
+  createFolder: (name: string) => string;
+  renameFolder: (id: string, name: string) => void;
+  deleteFolder: (id: string) => void;
+  moveProject: (id: string, folderId: string | null) => Promise<void>;
+  renameProject: (id: string, title: string) => Promise<void>;
+  backup: (ids?: string[]) => Promise<void>;
+  importFile: (text: string) => Promise<void>;
   flush: () => Promise<void>;
   undo: () => void;
   redo: () => void;
@@ -247,6 +267,24 @@ function mergeProjects(fromDb: ProjectRecord[], memory: ProjectRecord[]): Projec
   return [...map.values()].sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
+const FOLDERS_KEY = "ducky.folders";
+
+function loadFolders(): Folder[] {
+  try {
+    const raw = typeof localStorage === "undefined" ? null : localStorage.getItem(FOLDERS_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Folder[]) : [];
+    return Array.isArray(parsed) ? parsed.filter((item) => item && typeof item.id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function mergeFolders(a: Folder[], b: Folder[]): Folder[] {
+  const map = new Map<string, Folder>();
+  for (const folder of [...a, ...b]) if (!map.has(folder.id)) map.set(folder.id, folder);
+  return [...map.values()].sort((x, y) => x.createdAt - y.createdAt);
+}
+
 async function loadFonts() {
   if (typeof document === "undefined" || !document.fonts) return;
   await Promise.all(
@@ -278,17 +316,35 @@ export const useStudio = create<StudioState>((set, get) => {
       thumb = "";
     }
     const record: ProjectRecord = { ...doc, thumb };
+    await saveRecord(record);
+  }
+
+  /** Writes a project to browser storage and its mirror file on the phone, then updates the list. */
+  async function saveRecord(record: ProjectRecord) {
     try {
       await idbPut(record);
     } catch {
-      get().showToast("Couldn’t save this design in the browser.");
+      get().showToast("Couldn’t save this design on the device.");
     }
+    void writeDesignFile(record, get().folders).catch(() => {
+      /* the browser copy still holds it */
+    });
     set((state) => ({
       projects: mergeProjects(
         [],
         [...state.projects.filter((item) => item.id !== record.id), record],
       ),
     }));
+  }
+
+  function saveFolders(folders: Folder[]) {
+    set({ folders });
+    try {
+      localStorage.setItem(FOLDERS_KEY, JSON.stringify(folders));
+    } catch {
+      /* private mode */
+    }
+    void writeLibraryFile(folders).catch(() => {});
   }
 
   function commit(fn: (doc: DesignDoc) => void, history: boolean) {
@@ -312,6 +368,8 @@ export const useStudio = create<StudioState>((set, get) => {
     booting: false,
     fontsReady: false,
     projects: [],
+    folders: [],
+    folderId: null,
     mode: "home",
     doc: null,
     selectedId: null,
@@ -336,7 +394,32 @@ export const useStudio = create<StudioState>((set, get) => {
         booting: false,
         booted: true,
         projects: mergeProjects(rows, state.projects),
+        folders: mergeFolders(loadFolders(), state.folders),
       }));
+      // Bring back anything that only exists as a file on the phone (e.g. after storage was cleared),
+      // and make sure every design has a file copy.
+      try {
+        const device = await readDeviceLibrary();
+        const folders = mergeFolders(get().folders, device.folders);
+        if (folders.length !== get().folders.length) saveFolders(folders);
+        const known = new Map(get().projects.map((item) => [item.id, item]));
+        const restored = device.projects.filter((item) => {
+          const current = known.get(item.id);
+          return !current || item.updatedAt > current.updatedAt;
+        });
+        for (const record of restored) await idbPut(record).catch(() => {});
+        const onDevice = new Map(device.projects.map((item) => [item.id, item.updatedAt]));
+        for (const record of get().projects) {
+          const fileTime = onDevice.get(record.id);
+          if (fileTime === undefined || fileTime < record.updatedAt) void writeDesignFile(record, folders).catch(() => {});
+        }
+        if (restored.length) {
+          set((state) => ({ projects: mergeProjects(restored, state.projects) }));
+          get().showToast(`Restored ${restored.length} design${restored.length === 1 ? "" : "s"} from your phone`);
+        }
+      } catch {
+        /* files are a backup layer; the browser copy still works */
+      }
     },
 
     createBlank: async (formatId) => {
@@ -351,6 +434,7 @@ export const useStudio = create<StudioState>((set, get) => {
         formatId: format.id,
         background: { kind: "solid", color: "#141518", color2: "#0c0d10", angle: 180, image: null, dim: 0.35 },
         layers: [],
+        folderId: get().folderId,
         createdAt: now,
         updatedAt: now,
       };
@@ -376,6 +460,7 @@ export const useStudio = create<StudioState>((set, get) => {
         ...cloneDoc(source),
         id: uid(),
         title: template.name,
+        folderId: get().folderId,
         createdAt: now,
         updatedAt: now,
         layers: source.layers.map((layer) => reId(layer)),
@@ -442,7 +527,84 @@ export const useStudio = create<StudioState>((set, get) => {
         get().showToast("Couldn’t delete that design.");
         return;
       }
+      void deleteDesignFile(id).catch(() => {});
       set((state) => ({ projects: state.projects.filter((item) => item.id !== id) }));
+    },
+
+    setFolder: (id) => set({ folderId: id }),
+
+    createFolder: (name) => {
+      const folder: Folder = { id: uid(), name: name.trim().slice(0, 40) || "New folder", createdAt: Date.now() };
+      saveFolders([...get().folders, folder]);
+      set({ folderId: folder.id });
+      return folder.id;
+    },
+
+    renameFolder: (id, name) => {
+      const clean = name.trim().slice(0, 40);
+      if (!clean) return;
+      saveFolders(get().folders.map((folder) => (folder.id === id ? { ...folder, name: clean } : folder)));
+    },
+
+    deleteFolder: (id) => {
+      // Designs aren't deleted with their folder; they go back to "All designs".
+      saveFolders(get().folders.filter((folder) => folder.id !== id));
+      if (get().folderId === id) set({ folderId: null });
+      for (const project of get().projects.filter((item) => item.folderId === id)) {
+        void saveRecord({ ...project, folderId: null });
+      }
+    },
+
+    moveProject: async (id, folderId) => {
+      const project = get().projects.find((item) => item.id === id);
+      if (!project || (project.folderId ?? null) === folderId) return;
+      await saveRecord({ ...project, folderId, updatedAt: Date.now() });
+      const name = folderId ? get().folders.find((folder) => folder.id === folderId)?.name : "All designs";
+      if (name) get().showToast(`Moved to “${name}”`);
+    },
+
+    renameProject: async (id, title) => {
+      const project = get().projects.find((item) => item.id === id);
+      const clean = title.trim().slice(0, 80);
+      if (!project || !clean || clean === project.title) return;
+      await saveRecord({ ...project, title: clean, updatedAt: Date.now() });
+    },
+
+    backup: async (ids) => {
+      const projects = ids ? get().projects.filter((item) => ids.includes(item.id)) : get().projects;
+      if (projects.length === 0) {
+        get().showToast("Nothing to back up yet.");
+        return;
+      }
+      const used = new Set(projects.map((item) => item.folderId).filter(Boolean));
+      const folders = get().folders.filter((folder) => used.has(folder.id));
+      const base = projects.length === 1 ? projects[0]!.title : "ducky-backup";
+      try {
+        const where = await saveBackup(projects, folders, base);
+        get().showToast(`Saved ${where}`);
+      } catch {
+        get().showToast("Couldn’t save the backup file.");
+      }
+    },
+
+    importFile: async (text) => {
+      const parsed = parseDuckyFile(text);
+      if (!parsed) {
+        get().showToast("That isn’t a Ducky file.");
+        return;
+      }
+      const folders = mergeFolders(get().folders, parsed.folders);
+      if (folders.length !== get().folders.length) saveFolders(folders);
+      const known = new Map(get().projects.map((item) => [item.id, item]));
+      let added = 0;
+      for (const record of parsed.projects) {
+        const current = known.get(record.id);
+        if (current && current.updatedAt >= record.updatedAt) continue;
+        const folderId = record.folderId && folders.some((folder) => folder.id === record.folderId) ? record.folderId : null;
+        await saveRecord({ ...record, folderId });
+        added += 1;
+      }
+      get().showToast(added ? `Imported ${added} design${added === 1 ? "" : "s"}` : "Those designs are already here.");
     },
 
     flush: async () => {
@@ -881,7 +1043,7 @@ export const useStudio = create<StudioState>((set, get) => {
     showToast: (message) => {
       if (toastTimer) clearTimeout(toastTimer);
       set({ toast: message });
-      toastTimer = setTimeout(() => set({ toast: null }), 2400);
+      toastTimer = setTimeout(() => set({ toast: null }), message.length > 40 ? 4500 : 2400);
     },
   };
 });

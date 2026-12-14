@@ -95,11 +95,15 @@ export type DesignDoc = {
   formatId: string;
   background: Background;
   layers: Layer[];
+  /** Folder in the projects library; missing/null = not in a folder. */
+  folderId?: string | null;
   createdAt: number;
   updatedAt: number;
 };
 
 export type ProjectRecord = DesignDoc & { thumb: string };
+
+export type Folder = { id: string; name: string; createdAt: number };
 
 export type Size = { w: number; h: number };
 export type Point = { x: number; y: number };
