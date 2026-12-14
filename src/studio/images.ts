@@ -39,6 +39,10 @@ export function whenDecoded(src: string): Promise<void> {
   });
 }
 
+export function isSvgSource(src: string): boolean {
+  return /^data:image\/svg\+xml[;,]/i.test(src);
+}
+
 const styled = new Map<string, string>();
 
 /** Recolors (and optionally re-strokes) an SVG data URL; results are memoized. */
@@ -100,6 +104,13 @@ function styleSvg(src: string, color: string, strokeWidth?: number): string {
     return `<${name}${nextAttributes}>`;
   });
   if (!rootFound) return src;
+  // Colors can also come from <style> blocks (e.g. `.a{fill:#2f9e44}` from design tools).
+  svg = svg.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi, (_match, open: string, css: string, close: string) =>
+    open + css.replace(/\b(fill|stroke)\s*:\s*([^;}!]+)(\s*!important)?/gi, (declaration, property: string, existing: string, important = "") =>
+      existing.trim().toLowerCase() === "none" || existing.trim().startsWith("url(")
+        ? declaration
+        : `${property}:${color}${important}`,
+    ) + close);
   const bytes = new TextEncoder().encode(svg);
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);

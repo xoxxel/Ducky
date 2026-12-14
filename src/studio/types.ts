@@ -53,6 +53,11 @@ export type ImageLayer = LayerBase & {
   width: number;
   radius: number;
   tint?: string;
+  /**
+   * SVG only. "original" draws the artwork as it is; "single" (and older layers
+   * without the field) repaints every fill and stroke with `tint`.
+   */
+  svgColors?: "original" | "single";
   /** SVG only: stroke width set on the root <svg> (line icons). */
   strokeWidth?: number;
   /** Set when the image came from the icon library. */

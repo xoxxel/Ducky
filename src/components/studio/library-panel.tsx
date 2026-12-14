@@ -238,6 +238,7 @@ function MineTab({ onAdded }: { onAdded: () => void }) {
   const [naming, setNaming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [progress, setProgress] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -251,17 +252,30 @@ function MineTab({ onAdded }: { onAdded: () => void }) {
     return q ? items.filter((item) => item.name.toLowerCase().includes(q)) : items;
   }, [items, query]);
 
-  async function upload(file: File | undefined) {
-    if (!file) return;
+  async function upload(files: File[]) {
+    if (files.length === 0) return;
     setError(null);
     setBusy(true);
-    try {
-      const src = await readSvgFile(file);
-      await useLibrary.getState().saveSvg(src, file.name.replace(/\.svg$/i, ""));
-    } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "Couldn’t read that SVG.");
-    } finally {
-      setBusy(false);
+    const failed: { name: string; reason: string }[] = [];
+    let added = 0;
+    for (const [index, file] of files.entries()) {
+      setProgress(files.length > 1 ? `Adding ${index + 1} of ${files.length}…` : "Adding…");
+      try {
+        const src = await readSvgFile(file);
+        if (await useLibrary.getState().saveSvg(src, file.name.replace(/\.svg$/i, ""))) added += 1;
+        else failed.push({ name: file.name, reason: "Couldn’t save it." });
+      } catch (problem) {
+        failed.push({ name: file.name, reason: problem instanceof Error ? problem.message : "Couldn’t read it." });
+      }
+    }
+    setProgress(null);
+    setBusy(false);
+    if (failed.length === 1 && files.length === 1) {
+      setError(`${failed[0]!.name}: ${failed[0]!.reason}`);
+    } else if (failed.length > 0) {
+      setError(`Added ${added} of ${files.length}. Couldn’t add: ${failed.map((item) => item.name).join(", ")}`);
+    } else if (added > 1) {
+      useStudio.getState().showToast(`Added ${added} SVGs to your library`);
     }
   }
 
@@ -298,7 +312,7 @@ function MineTab({ onAdded }: { onAdded: () => void }) {
               className="flex min-h-11 items-center justify-center gap-2 rounded-md px-2 text-sm text-fg ring-1 ring-inset ring-line hover:bg-elevated disabled:opacity-40"
             >
               <Upload className="size-4" aria-hidden="true" />
-              Upload SVG
+              {progress ?? "Upload SVGs"}
             </button>
           </div>
         )}
@@ -306,9 +320,10 @@ function MineTab({ onAdded }: { onAdded: () => void }) {
           ref={fileRef}
           type="file"
           accept=".svg,image/svg+xml"
+          multiple
           className="hidden"
           onChange={(event) => {
-            void upload(event.target.files?.[0]);
+            void upload([...(event.target.files ?? [])]);
             event.currentTarget.value = "";
           }}
         />

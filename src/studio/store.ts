@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { formatById } from "@/studio/formats";
-import { iconDataUrl } from "@/studio/images";
+import { iconDataUrl, isSvgSource } from "@/studio/images";
 import { clampWeight, loadFonts, onFontLoaded } from "@/studio/fonts";
 import {
   deleteDesignFile,
@@ -272,6 +272,8 @@ function makeImage(doc: DesignDoc, src: string, scale = 0.62): ImageLayer {
     src,
     width: Math.round(doc.width * scale),
     radius: 0,
+    // Uploaded SVGs keep their own colors; "One color" in the inspector can repaint them.
+    ...(isSvgSource(src) ? { svgColors: "original" as const } : {}),
   };
 }
 
@@ -772,6 +774,7 @@ export const useStudio = create<StudioState>((set, get) => {
         ...makeImage(doc, iconDataUrl(inner), 0.18),
         name: nextName(doc, label),
         tint: ink(doc),
+        svgColors: "single",
         strokeWidth: 2,
         icon: name,
       };
@@ -943,7 +946,13 @@ export const useStudio = create<StudioState>((set, get) => {
       if (!id) return;
       commit((draft) => {
         const layer = findLayer(draft, id)?.layer;
-        if (layer && layer.type === "image") layer.src = src;
+        if (layer && layer.type === "image") {
+          layer.src = src;
+          // A new picture starts with its own colors, and line-icon settings no longer apply.
+          layer.svgColors = isSvgSource(src) ? "original" : undefined;
+          delete layer.strokeWidth;
+          delete layer.icon;
+        }
       }, true);
     },
 
