@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { formatById } from "@/studio/formats";
+import { FONT_FAMILIES, fontOptionFor } from "@/studio/fonts";
 import { idbAll, idbDelete, idbPut } from "@/studio/idb";
 import { isLight, uid } from "@/studio/palette";
 import { measure } from "@/studio/render";
@@ -109,13 +110,11 @@ function mergeProjects(fromDb: ProjectRecord[], memory: ProjectRecord[]): Projec
 
 async function loadFonts() {
   if (typeof document === "undefined" || !document.fonts) return;
-  await Promise.all([
-    document.fonts.load("400 48px Satoshi"),
-    document.fonts.load("500 48px Satoshi"),
-    document.fonts.load("600 48px Satoshi"),
-    document.fonts.load("700 48px Satoshi"),
-    document.fonts.load("600 64px Oddval"),
-  ]);
+  await Promise.all(
+    FONT_FAMILIES.flatMap(({ name, weights }) =>
+      weights.map((weight) => document.fonts.load(`${weight} 48px "${name}"`)),
+    ),
+  );
   await document.fonts.ready;
 }
 
@@ -607,7 +606,10 @@ export function setFontFamily(id: string, font: FontName) {
   patchLayer(id, (layer) => {
     if (layer.type !== "text") return;
     layer.font = font;
-    if (font === "Oddval") layer.weight = 600;
+    const option = fontOptionFor(font);
+    if (!option.weights.some((weight) => weight === layer.weight)) {
+      layer.weight = option.defaultWeight;
+    }
   }, false);
   useStudio.getState().endGesture();
 }

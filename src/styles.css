@@ -16,8 +16,48 @@
   font-display: swap;
 }
 
+@font-face {
+  font-family: IRANSans;
+  src: url("/fonts/IRANSansXV.woff2") format("woff2");
+  font-weight: 100 1000;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: Morabba;
+  src: url("/fonts/Morabba-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: Morabba;
+  src: url("/fonts/Morabba-Medium.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: Morabba;
+  src: url("/fonts/Morabba-SemiBold.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: Morabba;
+  src: url("/fonts/Morabba-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
 @theme {
-  --font-sans: "Satoshi", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Satoshi", "IRANSans", ui-sans-serif, system-ui, sans-serif;
 
   --color-bg: #0e0f12;
   --color-stage: #090a0c;
@@ -42,6 +82,10 @@
 
 @utility pb-safe {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+@utility pb-safe-room {
+  padding-bottom: max(2rem, env(safe-area-inset-bottom));
 }
 
 @utility pt-safe {

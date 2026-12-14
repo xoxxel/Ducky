@@ -1,5 +1,5 @@
 import { toLocal } from "@/studio/geometry";
-import { getImage } from "@/studio/images";
+import { getImage, tintSvgSource } from "@/studio/images";
 import type { DesignDoc, Layer, Point, ShapeLayer, Size, TextLayer } from "@/studio/types";
 
 type PaintOpts = { hideGlyphs?: string | null };
@@ -16,7 +16,7 @@ function context(): CanvasRenderingContext2D | null {
 }
 
 function setFont(ctx: CanvasRenderingContext2D, layer: TextLayer) {
-  ctx.font = `${layer.weight} ${layer.size}px ${layer.font}, sans-serif`;
+  ctx.font = `${layer.weight} ${layer.size}px ${layer.font}, IRANSans, sans-serif`;
   ctx.letterSpacing = `${layer.letterSpacing}px`;
 }
 
@@ -183,7 +183,7 @@ function paintText(ctx: CanvasRenderingContext2D, layer: TextLayer, hideGlyphs: 
 
 function paintImage(ctx: CanvasRenderingContext2D, layer: Extract<Layer, { type: "image" }>) {
   const size = measure(layer);
-  const image = getImage(layer.src);
+  const image = getImage(tintSvgSource(layer.src, layer.tint ?? "#202124"));
   if (layer.shadow) setShadow(ctx);
   ctx.save();
   if (layer.radius > 0) {

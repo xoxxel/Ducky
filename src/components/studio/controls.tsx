@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useStudio } from "@/studio/store";
-import { SWATCHES } from "@/studio/palette";
 
 export function cx(...parts: Array<string | false | null | undefined>) {
   return parts.filter(Boolean).join(" ");
@@ -185,12 +184,24 @@ export function ColorField({
 }) {
   const scrub = useScrub();
   const shown = value && value !== "none" ? value : "#8eb4ff";
+  const [draft, setDraft] = useState(value ?? "");
+  useEffect(() => setDraft(value ?? ""), [value]);
+
   function commit(next: string | null) {
+    scrub.end();
     const store = useStudio.getState();
     store.beginGesture();
     onChange(next);
     store.endGesture();
+    setDraft(next ?? "");
   }
+
+  function onHexChange(next: string) {
+    setDraft(next);
+    const normalized = normalizeHex(next);
+    if (normalized) scrub.change(() => onChange(normalized));
+  }
+
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between">
@@ -199,22 +210,23 @@ export function ColorField({
           <button
             type="button"
             onClick={() => commit(null)}
-            className={cx("text-xs", value ? "text-faint hover:text-fg" : "text-fg")}
+            className={cx("min-h-8 rounded px-2 text-xs", value ? "text-faint hover:text-fg" : "text-fg")}
           >
             None
           </button>
         ) : null}
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <label className="relative size-8 shrink-0 overflow-hidden rounded-full ring-1 ring-inset ring-line-strong" title="Custom color">
+      <div className="flex items-center gap-3">
+        <label className="relative size-11 shrink-0 overflow-hidden rounded-md ring-1 ring-inset ring-line-strong focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent" title={`Choose color for ${label.toLowerCase()}`}>
           <span className="absolute inset-0" style={{ background: shown }} />
           <input
             type="color"
             value={toPicker(shown)}
-            aria-label={label}
-            className="absolute inset-0 cursor-pointer opacity-0"
+            aria-label={`Choose color for ${label}`}
+            className="absolute inset-0 size-full cursor-pointer opacity-0"
             onInput={(event) => {
               const next = event.currentTarget.value;
+              setDraft(next);
               scrub.change(() => onChange(next));
             }}
             onPointerUp={() => scrub.end()}
@@ -222,27 +234,41 @@ export function ColorField({
             onChange={() => scrub.end()}
           />
         </label>
-        {SWATCHES.map((swatch) => (
-          <button
-            key={swatch}
-            type="button"
-            aria-label={swatch}
-            aria-pressed={value?.toLowerCase() === swatch}
-            onClick={() => commit(swatch)}
-            className={cx(
-              "size-7 rounded-full ring-1 ring-inset ring-line-strong",
-              value?.toLowerCase() === swatch && "ring-2 ring-accent",
-            )}
-            style={{ background: swatch }}
+        <label className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className="text-xs text-faint">HEX code</span>
+          <input
+            type="text"
+            value={draft}
+            aria-label={`${label} HEX color code`}
+            placeholder="#RRGGBB"
+            maxLength={7}
+            autoCapitalize="characters"
+            autoCorrect="off"
+            spellCheck={false}
+            onChange={(event) => onHexChange(event.currentTarget.value)}
+            onBlur={() => {
+              scrub.end();
+              setDraft(value ?? "");
+            }}
+            className="h-11 min-w-0 rounded-md bg-bg px-3 font-mono text-sm uppercase text-fg ring-1 ring-inset ring-line focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           />
-        ))}
+        </label>
       </div>
     </div>
   );
 }
 
+function normalizeHex(value: string): string | null {
+  const trimmed = value.trim();
+  if (/^#[0-9a-f]{6}$/i.test(trimmed)) return trimmed.toLowerCase();
+  if (/^#[0-9a-f]{3}$/i.test(trimmed)) {
+    return `#${trimmed.slice(1).split("").map((channel) => channel + channel).join("")}`.toLowerCase();
+  }
+  return null;
+}
+
 function toPicker(value: string): string {
-  return /^#[0-9a-fA-F]{6}$/.test(value) ? value : "#8eb4ff";
+  return normalizeHex(value) ?? "#8eb4ff";
 }
 
 export function FieldLabel({ children }: { children: ReactNode }) {

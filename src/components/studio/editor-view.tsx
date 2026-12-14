@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import {
   ChevronLeft,
   Circle,
   Download,
+  GripHorizontal,
   ImagePlus,
   Layers,
   Minus,
@@ -32,8 +33,58 @@ export function EditorView() {
   const [exportOpen, setExportOpen] = useState(false);
   const [shapesOpen, setShapesOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [sheetHeight, setSheetHeight] = useState(55);
+  const sheetDrag = useRef<{ pointerId: number; startY: number; startHeight: number; moved: boolean } | null>(null);
+  const sheetWasDragged = useRef(false);
   const scrub = useScrub();
   const layer = doc?.layers.find((item) => item.id === selectedId) ?? null;
+  const maxSheetHeight = typeof window === "undefined" ? 78 : Math.max(48, Math.min(92, ((window.innerHeight - 300) / window.innerHeight) * 100));
+
+  useEffect(() => {
+    if (sheet !== "none") setSheetHeight(55);
+  }, [sheet]);
+
+  useEffect(() => {
+    setSheetHeight((height) => Math.min(height, maxSheetHeight));
+  }, [maxSheetHeight]);
+
+  function onSheetPointerDown(event: PointerEvent<HTMLButtonElement>) {
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    sheetDrag.current = { pointerId: event.pointerId, startY: event.clientY, startHeight: sheetHeight, moved: false };
+  }
+
+  function onSheetPointerMove(event: PointerEvent<HTMLButtonElement>) {
+    const drag = sheetDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const delta = ((drag.startY - event.clientY) / Math.max(1, window.innerHeight)) * 100;
+    if (Math.abs(delta) > 1) drag.moved = true;
+    setSheetHeight(Math.min(maxSheetHeight, Math.max(22, drag.startHeight + delta)));
+  }
+
+  function onSheetPointerUp(event: PointerEvent<HTMLButtonElement>) {
+    const drag = sheetDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    sheetDrag.current = null;
+    if (!drag.moved) return;
+    sheetWasDragged.current = true;
+    const currentHeight = Math.min(maxSheetHeight, Math.max(22, drag.startHeight + ((drag.startY - event.clientY) / Math.max(1, window.innerHeight)) * 100));
+    const snaps = [24, 55, maxSheetHeight];
+    setSheetHeight(snaps.reduce((nearest, point) => Math.abs(point - currentHeight) < Math.abs(nearest - currentHeight) ? point : nearest, snaps[0]!));
+  }
+
+  function resizeSheetByKeyboard(event: ReactKeyboardEvent<HTMLButtonElement>) {
+    if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+      event.preventDefault();
+      setSheetHeight((height) => Math.min(maxSheetHeight, Math.max(22, height + (event.key === "ArrowUp" ? 8 : -8))));
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      setSheetHeight(24);
+    } else if (event.key === "End") {
+      event.preventDefault();
+      setSheetHeight(maxSheetHeight);
+    }
+  }
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -168,7 +219,7 @@ export function EditorView() {
 
   return (
     <ImageRequestContext.Provider value={requestImage}>
-      <div className="flex h-dvh flex-col bg-bg text-fg">
+      <div className="flex h-svh flex-col bg-bg text-fg">
         <header className="flex h-14 shrink-0 items-center gap-1 border-b border-line px-2 pt-safe">
           <button
             type="button"
@@ -251,14 +302,42 @@ export function EditorView() {
 
         <div className="shrink-0 border-t border-line lg:hidden">
           {sheet !== "none" ? (
-            <div className="flex h-[46vh] flex-col bg-surface">
-              <div className="flex h-11 items-center justify-between border-b border-line px-3">
-                <span className="text-sm font-medium">{sheet === "layers" ? "Layers" : layer ? layer.name : "Canvas"}</span>
-                <button type="button" onClick={() => useStudio.getState().setSheet("none")} className="text-sm text-muted">
+            <div
+              className={`flex flex-col bg-surface ${sheetDrag.current?.moved ? "" : "transition-[height] duration-200 ease-out motion-reduce:transition-none"}`}
+              style={{ height: `${sheetHeight}svh`, maxHeight: "calc(100svh - 18.75rem)" }}
+            >
+              <div className="flex shrink-0 items-center justify-between border-b border-line px-3">
+                <button
+                  type="button"
+                  role="slider"
+                  aria-label="Resize editor panel"
+                  aria-valuemin={22}
+                  aria-valuemax={Math.round(maxSheetHeight)}
+                  aria-valuenow={Math.round(sheetHeight)}
+                  aria-valuetext={`${Math.round(sheetHeight)} percent of screen height`}
+                  onPointerDown={onSheetPointerDown}
+                  onPointerMove={onSheetPointerMove}
+                  onPointerUp={onSheetPointerUp}
+                  onPointerCancel={onSheetPointerUp}
+                  onKeyDown={resizeSheetByKeyboard}
+                  onClick={() => {
+                    if (sheetWasDragged.current) {
+                      sheetWasDragged.current = false;
+                      return;
+                    }
+                    setSheetHeight((height) => height >= 75 ? 55 : maxSheetHeight);
+                  }}
+                  className="flex min-h-11 min-w-14 touch-none items-center justify-center rounded-md text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
+                >
+                  <GripHorizontal className="size-5" aria-hidden="true" />
+                  <span className="sr-only">Drag up or down to resize. Use arrow keys, Home, or End.</span>
+                </button>
+                <span className="min-w-0 flex-1 truncate px-2 text-sm font-medium">{sheet === "layers" ? "Layers" : layer ? layer.name : "Canvas"}</span>
+                <button type="button" onClick={() => useStudio.getState().setSheet("none")} className="min-h-11 rounded-md px-2 text-sm text-muted hover:text-fg">
                   Done
                 </button>
               </div>
-              <div className="min-h-0 flex-1 overflow-hidden">{sheet === "layers" ? <LayersPanel /> : <Inspector />}</div>
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{sheet === "layers" ? <LayersPanel /> : <Inspector />}</div>
             </div>
           ) : (
             <>
@@ -309,7 +388,7 @@ export function EditorView() {
         <input
           ref={fileRef}
           type="file"
-          accept="image/*"
+          accept="image/*,.svg,image/svg+xml"
           className="hidden"
           onChange={(event) => void onFile(event.target.files?.[0])}
         />
