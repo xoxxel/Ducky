@@ -1,0 +1,666 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Maximize, Minus, Plus } from "lucide-react";
+import {
+  artboardOrigin,
+  clampPan,
+  clampZoom,
+  docToScreen,
+  fitZoom,
+  handleLocal,
+  handlesFor,
+  screenToDoc,
+  snapPosition,
+  snapRotation,
+  toLocal,
+  toWorld,
+  type Guide,
+  type View,
+  type Viewport,
+} from "@/studio/geometry";
+import { readImageFile } from "@/studio/images";
+import { onAssets } from "@/studio/images";
+import { hitTest, measure, renderDocument } from "@/studio/render";
+import { patchLayer, useStudio } from "@/studio/store";
+import type { HandleId, Layer, Point } from "@/studio/types";
+
+type Drag =
+  | { kind: "move"; id: string; startDoc: Point; origin: Point; moved: boolean }
+  | {
+      kind: "resize";
+      id: string;
+      handle: HandleId;
+      startDist: number;
+      startSize: number;
+      startW: number;
+      startH: number;
+      moved: boolean;
+    }
+  | { kind: "rotate"; id: string; startAngle: number; startRot: number; moved: boolean }
+  | { kind: "pan"; sx: number; sy: number; panX: number; panY: number }
+  | { kind: "pinch"; span: number; zoom: number; anchor: Point };
+
+const CORNERS = new Set<HandleId>(["nw", "ne", "se", "sw"]);
+
+function cssVar(name: string, fallback: string) {
+  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return value || fallback;
+}
+
+export function Stage() {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const textRef = useRef<HTMLTextAreaElement>(null);
+  const viewRef = useRef<View>({ zoom: 0.2, panX: 0, panY: 0 });
+  const fitted = useRef(true);
+  const guidesRef = useRef<Guide[]>([]);
+  const dragRef = useRef<Drag | null>(null);
+  const pointers = useRef(new Map<number, Point>());
+  const space = useRef(false);
+  const typing = useRef(false);
+  const [view, setViewState] = useState<View>(viewRef.current);
+  const doc = useStudio((state) => state.doc);
+  const selectedId = useStudio((state) => state.selectedId);
+  const editing = useStudio((state) => state.editing);
+  const fontsReady = useStudio((state) => state.fontsReady);
+  const drawRef = useRef<() => void>(() => {});
+
+  function setView(next: View) {
+    viewRef.current = next;
+    setViewState(next);
+  }
+
+  function viewport(): Viewport {
+    const host = hostRef.current;
+    return { w: host?.clientWidth ?? 1, h: host?.clientHeight ?? 1 };
+  }
+
+  function screenFromEvent(event: { clientX: number; clientY: number }): Point {
+    const rect = hostRef.current?.getBoundingClientRect();
+    return { x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) };
+  }
+
+  function pickHandle(screen: Point): HandleId | null {
+    const current = useStudio.getState();
+    if (!current.doc || !current.selectedId || current.editing) return null;
+    const layer = current.doc.layers.find((item) => item.id === current.selectedId);
+    if (!layer || layer.hidden || layer.locked) return null;
+    const size = measure(layer);
+    const zoom = viewRef.current.zoom;
+    const vp = viewport();
+    let best: HandleId | null = null;
+    let bestDistance = 18;
+    for (const handle of handlesFor(layer, size, zoom)) {
+      const world = toWorld(layer, handleLocal(handle, size, zoom));
+      const point = docToScreen(world, viewRef.current, current.doc, vp);
+      const distance = Math.hypot(point.x - screen.x, point.y - screen.y);
+      if (distance <= bestDistance) {
+        best = handle;
+        bestDistance = distance;
+      }
+    }
+    return best;
+  }
+
+  function cursorFor(screen: Point): string {
+    if (space.current) return "grab";
+    const handle = pickHandle(screen);
+    if (handle === "rotate") return "crosshair";
+    if (handle === "n" || handle === "s") return "ns-resize";
+    if (handle === "e" || handle === "w") return "ew-resize";
+    if (handle === "nw" || handle === "se") return "nwse-resize";
+    if (handle === "ne" || handle === "sw") return "nesw-resize";
+    const current = useStudio.getState().doc;
+    if (!current) return "default";
+    const hit = hitTest(current, screenToDoc(screen, viewRef.current, current, viewport()), 6 / viewRef.current.zoom);
+    return hit ? "move" : "default";
+  }
+
+  function placeTextarea() {
+    const field = textRef.current;
+    const current = useStudio.getState();
+    if (!field || !current.doc || !current.selectedId || !current.editing) return;
+    const layer = current.doc.layers.find((item) => item.id === current.selectedId);
+    if (!layer || layer.type !== "text") return;
+    const size = measure(layer);
+    const center = docToScreen({ x: layer.x, y: layer.y }, viewRef.current, current.doc, viewport());
+    const zoom = viewRef.current.zoom;
+    field.style.left = `${center.x}px`;
+    field.style.top = `${center.y}px`;
+    field.style.width = `${Math.max(48, size.w * zoom)}px`;
+    field.style.height = `${Math.max(24, size.h * zoom)}px`;
+    field.style.transform = `translate(-50%, -50%) rotate(${layer.rotation}rad)`;
+    field.style.fontFamily = `${layer.font}, sans-serif`;
+    field.style.fontWeight = String(layer.weight);
+    field.style.fontSize = `${layer.size * zoom}px`;
+    field.style.lineHeight = String(layer.lineHeight);
+    field.style.letterSpacing = `${layer.letterSpacing * zoom}px`;
+    field.style.textAlign = layer.align;
+    field.style.color = layer.color;
+    field.style.padding = `${layer.padY * zoom}px ${layer.padX * zoom}px`;
+    field.style.caretColor = layer.color;
+  }
+
+  function draw() {
+    const canvas = canvasRef.current;
+    const host = hostRef.current;
+    const current = useStudio.getState().doc;
+    if (!canvas || !host || !current) return;
+    const width = host.clientWidth;
+    const height = host.clientHeight;
+    if (width < 2 || height < 2) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const bitmapW = Math.round(width * dpr);
+    const bitmapH = Math.round(height * dpr);
+    if (canvas.width !== bitmapW || canvas.height !== bitmapH) {
+      canvas.width = bitmapW;
+      canvas.height = bitmapH;
+    }
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const active = viewRef.current;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    ctx.fillStyle = cssVar("--color-stage", "#090a0c");
+    ctx.fillRect(0, 0, width, height);
+    const origin = artboardOrigin(active, current, { w: width, h: height });
+    ctx.save();
+    ctx.shadowColor = "rgba(0, 0, 0, 0.45)";
+    ctx.shadowBlur = 28;
+    ctx.fillStyle = current.background.color;
+    ctx.fillRect(origin.x, origin.y, current.width * active.zoom, current.height * active.zoom);
+    ctx.restore();
+    ctx.save();
+    ctx.translate(origin.x, origin.y);
+    ctx.scale(active.zoom, active.zoom);
+    const editingId = useStudio.getState().editing ? useStudio.getState().selectedId : null;
+    renderDocument(ctx, current, { hideGlyphs: editingId });
+    paintSelection(ctx);
+    ctx.restore();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.1)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(origin.x + 0.5, origin.y + 0.5, current.width * active.zoom - 1, current.height * active.zoom - 1);
+    ctx.save();
+    ctx.strokeStyle = cssVar("--color-accent", "#8eb4ff");
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    for (const guide of guidesRef.current) {
+      ctx.beginPath();
+      if (guide.axis === "x") {
+        const x = origin.x + guide.at * active.zoom;
+        ctx.moveTo(x, origin.y);
+        ctx.lineTo(x, origin.y + current.height * active.zoom);
+      } else {
+        const y = origin.y + guide.at * active.zoom;
+        ctx.moveTo(origin.x, y);
+        ctx.lineTo(origin.x + current.width * active.zoom, y);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+    placeTextarea();
+  }
+
+  function paintSelection(ctx: CanvasRenderingContext2D) {
+    const current = useStudio.getState();
+    if (!current.doc || !current.selectedId) return;
+    const layer = current.doc.layers.find((item) => item.id === current.selectedId);
+    if (!layer || layer.hidden) return;
+    const size = measure(layer);
+    const zoom = viewRef.current.zoom;
+    ctx.save();
+    ctx.translate(layer.x, layer.y);
+    ctx.rotate(layer.rotation);
+    ctx.strokeStyle = cssVar("--color-accent", "#8eb4ff");
+    ctx.lineWidth = 1.5 / zoom;
+    ctx.strokeRect(-size.w / 2, -size.h / 2, size.w, size.h);
+    if (!current.editing) {
+      const lift = 28 / zoom;
+      ctx.beginPath();
+      ctx.moveTo(0, -size.h / 2);
+      ctx.lineTo(0, -size.h / 2 - lift);
+      ctx.stroke();
+      const half = 4 / zoom;
+      for (const handle of handlesFor(layer, size, zoom)) {
+        const point = handleLocal(handle, size, zoom);
+        if (handle === "rotate") {
+          ctx.beginPath();
+          ctx.arc(point.x, point.y, 5 / zoom, 0, Math.PI * 2);
+          ctx.fillStyle = "#f4f4f5";
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = "#f4f4f5";
+          ctx.fillRect(point.x - half, point.y - half, half * 2, half * 2);
+          ctx.strokeRect(point.x - half, point.y - half, half * 2, half * 2);
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  drawRef.current = draw;
+
+  useLayoutEffect(() => {
+    const current = useStudio.getState().doc;
+    const host = hostRef.current;
+    if (!current || !host || host.clientWidth < 2) return;
+    if (!fitted.current) return;
+    setView({ zoom: fitZoom({ w: host.clientWidth, h: host.clientHeight }, current), panX: 0, panY: 0 });
+  }, [doc?.id, doc?.width, doc?.height]);
+
+  useLayoutEffect(() => {
+    void fontsReady;
+    draw();
+  });
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    const observer = new ResizeObserver(() => {
+      const current = useStudio.getState().doc;
+      const el = hostRef.current;
+      if (!current || !el) return;
+      const vp = { w: el.clientWidth, h: el.clientHeight };
+      if (vp.w < 2 || vp.h < 2) return;
+      if (fitted.current) setView({ zoom: fitZoom(vp, current), panX: 0, panY: 0 });
+      else setView(clampPan(viewRef.current, current, vp));
+    });
+    observer.observe(host);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => onAssets(() => drawRef.current()), []);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select")) return;
+      if (event.code === "Space") {
+        event.preventDefault();
+        space.current = true;
+      }
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.code === "Space") space.current = false;
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+    };
+  }, []);
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    const onWheel = (event: WheelEvent) => {
+      if ((event.target as HTMLElement | null)?.tagName === "TEXTAREA") return;
+      event.preventDefault();
+      const current = useStudio.getState().doc;
+      if (!current) return;
+      const screen = screenFromEvent(event);
+      const before = screenToDoc(screen, viewRef.current, current, viewport());
+      const zoom = clampZoom(viewRef.current.zoom * Math.exp(-event.deltaY * 0.0014));
+      const vp = viewport();
+      fitted.current = false;
+      setView(
+        clampPan(
+          {
+            zoom,
+            panX: screen.x - vp.w / 2 + (current.width * zoom) / 2 - before.x * zoom,
+            panY: screen.y - vp.h / 2 + (current.height * zoom) / 2 - before.y * zoom,
+          },
+          current,
+          vp,
+        ),
+      );
+    };
+    host.addEventListener("wheel", onWheel, { passive: false });
+    return () => host.removeEventListener("wheel", onWheel);
+  }, []);
+
+  useEffect(() => {
+    if (editing) textRef.current?.focus();
+  }, [editing, selectedId]);
+
+  function ensureGesture(drag: { moved: boolean }) {
+    if (drag.moved) return;
+    useStudio.getState().beginGesture();
+    drag.moved = true;
+  }
+
+  function onPointerDown(event: React.PointerEvent<HTMLCanvasElement>) {
+    if (event.button !== 0 && event.button !== 1) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const screen = screenFromEvent(event);
+    pointers.current.set(event.pointerId, screen);
+    if (pointers.current.size >= 2) {
+      startPinch();
+      return;
+    }
+    const current = useStudio.getState().doc;
+    if (!current) return;
+    const active = viewRef.current;
+    if (event.button === 1 || space.current) {
+      dragRef.current = { kind: "pan", sx: screen.x, sy: screen.y, panX: active.panX, panY: active.panY };
+      return;
+    }
+    const handle = pickHandle(screen);
+    const docPoint = screenToDoc(screen, active, current, viewport());
+    if (handle) {
+      const layer = current.layers.find((item) => item.id === useStudio.getState().selectedId);
+      if (layer) {
+        if (handle === "rotate") {
+          dragRef.current = {
+            kind: "rotate",
+            id: layer.id,
+            startAngle: Math.atan2(docPoint.y - layer.y, docPoint.x - layer.x),
+            startRot: layer.rotation,
+            moved: false,
+          };
+        } else {
+          const size = measure(layer);
+          dragRef.current = {
+            kind: "resize",
+            id: layer.id,
+            handle,
+            startDist: Math.max(8, Math.hypot(docPoint.x - layer.x, docPoint.y - layer.y)),
+            startSize: layer.type === "text" ? layer.size : layer.width,
+            startW: layer.type === "shape" ? layer.width : size.w,
+            startH: layer.type === "shape" ? layer.height : size.h,
+            moved: false,
+          };
+        }
+        return;
+      }
+    }
+    const hit = hitTest(current, docPoint, 6 / active.zoom);
+    useStudio.getState().select(hit ? hit.id : null);
+    if (hit && !hit.locked) {
+      dragRef.current = { kind: "move", id: hit.id, startDoc: docPoint, origin: { x: hit.x, y: hit.y }, moved: false };
+      return;
+    }
+    dragRef.current = { kind: "pan", sx: screen.x, sy: screen.y, panX: active.panX, panY: active.panY };
+  }
+
+  function onPointerMove(event: React.PointerEvent<HTMLCanvasElement>) {
+    const screen = screenFromEvent(event);
+    if (pointers.current.has(event.pointerId)) pointers.current.set(event.pointerId, screen);
+    if (pointers.current.size >= 2 && dragRef.current?.kind === "pinch") {
+      updatePinch();
+      return;
+    }
+    const drag = dragRef.current;
+    if (!drag) {
+      if (hostRef.current) hostRef.current.style.cursor = cursorFor(screen);
+      return;
+    }
+    const current = useStudio.getState().doc;
+    if (!current) return;
+    const active = viewRef.current;
+    const vp = viewport();
+    if (drag.kind === "pan") {
+      fitted.current = false;
+      setView(clampPan({ zoom: active.zoom, panX: drag.panX + screen.x - drag.sx, panY: drag.panY + screen.y - drag.sy }, current, vp));
+      return;
+    }
+    const docPoint = screenToDoc(screen, active, current, vp);
+    if (drag.kind === "move") {
+      const dx = docPoint.x - drag.startDoc.x;
+      const dy = docPoint.y - drag.startDoc.y;
+      if (!drag.moved && Math.hypot(dx, dy) < 3) return;
+      ensureGesture(drag);
+      let x = drag.origin.x + dx;
+      let y = drag.origin.y + dy;
+      if (event.shiftKey) {
+        if (Math.abs(dx) > Math.abs(dy)) y = drag.origin.y;
+        else x = drag.origin.x;
+      }
+      const layer = current.layers.find((item) => item.id === drag.id);
+      if (!layer) return;
+      const size = measure(layer);
+      if (event.altKey) guidesRef.current = [];
+      else {
+        const others = current.layers
+          .filter((item) => item.id !== layer.id && !item.hidden)
+          .map((item) => {
+            const box = measure(item);
+            return { x: item.x, y: item.y, w: box.w, h: box.h };
+          });
+        const snapped = snapPosition(x, y, size, current, others, 6 / active.zoom);
+        x = snapped.x;
+        y = snapped.y;
+        guidesRef.current = snapped.guides;
+      }
+      patchLayer(drag.id, (item) => {
+        item.x = x;
+        item.y = y;
+      }, false);
+      return;
+    }
+    if (drag.kind === "rotate") {
+      ensureGesture(drag);
+      const layer = current.layers.find((item) => item.id === drag.id);
+      if (!layer) return;
+      const angle = Math.atan2(docPoint.y - layer.y, docPoint.x - layer.x);
+      let rotation = drag.startRot + (angle - drag.startAngle);
+      if (!event.altKey) rotation = snapRotation(rotation);
+      patchLayer(drag.id, (item) => {
+        item.rotation = rotation;
+      }, false);
+      return;
+    }
+    if (drag.kind === "resize") {
+      ensureGesture(drag);
+      const layer = useStudio.getState().doc?.layers.find((item) => item.id === drag.id);
+      if (!layer) return;
+      applyResize(layer, drag, docPoint);
+    }
+  }
+
+  function applyResize(layer: Layer, drag: Extract<Drag, { kind: "resize" }>, docPoint: Point) {
+    const ratio = Math.hypot(docPoint.x - layer.x, docPoint.y - layer.y) / drag.startDist;
+    if (layer.type === "text" && CORNERS.has(drag.handle)) {
+      patchLayer(layer.id, (item) => {
+        if (item.type === "text") item.size = Math.min(480, Math.max(8, drag.startSize * ratio));
+      }, false);
+      return;
+    }
+    if (layer.type === "text" && (drag.handle === "e" || drag.handle === "w")) {
+      const local = toLocal(layer, docPoint);
+      const maxWidth = Math.min(layer ? useStudio.getState().doc!.width * 1.4 : 800, Math.max(40, Math.abs(local.x) * 2 - layer.padX * 2));
+      patchLayer(layer.id, (item) => {
+        if (item.type !== "text") return;
+        item.fixedWidth = true;
+        item.maxWidth = maxWidth;
+      }, false);
+      return;
+    }
+    if (layer.type === "image" && CORNERS.has(drag.handle)) {
+      patchLayer(layer.id, (item) => {
+        if (item.type === "image") item.width = Math.max(16, drag.startSize * ratio);
+      }, false);
+      return;
+    }
+    if (layer.type === "shape" && CORNERS.has(drag.handle)) {
+      patchLayer(layer.id, (item) => {
+        if (item.type !== "shape") return;
+        item.width = Math.max(4, drag.startW * ratio);
+        item.height = Math.max(4, drag.startH * ratio);
+      }, false);
+      return;
+    }
+    if (layer.type === "shape" && (drag.handle === "e" || drag.handle === "w")) {
+      const local = toLocal(layer, docPoint);
+      patchLayer(layer.id, (item) => {
+        if (item.type === "shape") item.width = Math.max(4, Math.abs(local.x) * 2);
+      }, false);
+      return;
+    }
+    if (layer.type === "shape" && (drag.handle === "n" || drag.handle === "s")) {
+      const local = toLocal(layer, docPoint);
+      patchLayer(layer.id, (item) => {
+        if (item.type === "shape") item.height = Math.max(2, Math.abs(local.y) * 2);
+      }, false);
+    }
+  }
+
+  function onPointerUp(event: React.PointerEvent<HTMLCanvasElement>) {
+    pointers.current.delete(event.pointerId);
+    if (pointers.current.size >= 1) {
+      if (pointers.current.size === 1) dragRef.current = null;
+      return;
+    }
+    const drag = dragRef.current;
+    guidesRef.current = [];
+    dragRef.current = null;
+    if (drag?.kind === "move" && drag.moved) {
+      patchLayer(drag.id, (item) => {
+        item.x = Math.round(item.x);
+        item.y = Math.round(item.y);
+      }, false);
+    }
+    if (drag && drag.kind !== "pan" && drag.kind !== "pinch" && drag.moved) useStudio.getState().endGesture();
+  }
+
+  function startPinch() {
+    const points = [...pointers.current.values()];
+    const first = points[0];
+    const second = points[1];
+    const current = useStudio.getState().doc;
+    if (!first || !second || !current) return;
+    const mid = { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 };
+    dragRef.current = {
+      kind: "pinch",
+      span: Math.max(1, Math.hypot(first.x - second.x, first.y - second.y)),
+      zoom: viewRef.current.zoom,
+      anchor: screenToDoc(mid, viewRef.current, current, viewport()),
+    };
+    fitted.current = false;
+  }
+
+  function updatePinch() {
+    const drag = dragRef.current;
+    const current = useStudio.getState().doc;
+    if (!drag || drag.kind !== "pinch" || !current) return;
+    const points = [...pointers.current.values()];
+    const first = points[0];
+    const second = points[1];
+    if (!first || !second) return;
+    const mid = { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 };
+    const zoom = clampZoom(drag.zoom * (Math.hypot(first.x - second.x, first.y - second.y) / drag.span));
+    const vp = viewport();
+    setView(
+      clampPan(
+        {
+          zoom,
+          panX: mid.x - vp.w / 2 + (current.width * zoom) / 2 - drag.anchor.x * zoom,
+          panY: mid.y - vp.h / 2 + (current.height * zoom) / 2 - drag.anchor.y * zoom,
+        },
+        current,
+        vp,
+      ),
+    );
+  }
+
+  function zoomBy(factor: number) {
+    const current = useStudio.getState().doc;
+    if (!current) return;
+    fitted.current = false;
+    setView(clampPan({ ...viewRef.current, zoom: clampZoom(viewRef.current.zoom * factor) }, current, viewport()));
+  }
+
+  function fit() {
+    const current = useStudio.getState().doc;
+    if (!current) return;
+    fitted.current = true;
+    setView({ zoom: fitZoom(viewport(), current), panX: 0, panY: 0 });
+  }
+
+  const selected = doc?.layers.find((layer) => layer.id === selectedId);
+  const editingLayer = editing && selected?.type === "text" ? selected : null;
+
+  return (
+    <div
+      ref={hostRef}
+      className="relative min-h-0 min-w-0 flex-1 touch-none bg-stage"
+      onDragOver={(event) => {
+        if ([...event.dataTransfer.items].some((item) => item.type.startsWith("image/"))) event.preventDefault();
+      }}
+      onDrop={(event) => {
+        event.preventDefault();
+        const file = [...event.dataTransfer.files].find((item) => item.type.startsWith("image/"));
+        if (!file) return;
+        void readImageFile(file)
+          .then((src) => useStudio.getState().addImage(src))
+          .catch(() => useStudio.getState().showToast("Couldn’t read that image."));
+      }}
+      onDoubleClick={(event) => {
+        const current = useStudio.getState().doc;
+        if (!current) return;
+        const screen = screenFromEvent(event);
+        const hit = hitTest(current, screenToDoc(screen, viewRef.current, current, viewport()));
+        if (hit?.type === "text") {
+          useStudio.getState().select(hit.id);
+          useStudio.getState().startEditing();
+        }
+      }}
+      onContextMenu={(event) => event.preventDefault()}
+    >
+      <canvas
+        ref={canvasRef}
+        className="absolute inset-0 h-full w-full"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+      />
+      {editingLayer ? (
+        <textarea
+          ref={textRef}
+          value={editingLayer.text}
+          aria-label="Edit text"
+          onChange={(event) => {
+            const value = event.target.value;
+            if (!typing.current) {
+              useStudio.getState().beginGesture();
+              typing.current = true;
+            }
+            patchLayer(editingLayer.id, (item) => {
+              if (item.type === "text") item.text = value;
+            }, false);
+          }}
+          onBlur={() => {
+            if (typing.current) {
+              typing.current = false;
+              useStudio.getState().endGesture();
+            }
+            useStudio.getState().stopEditing();
+          }}
+          className="absolute z-10 resize-none overflow-hidden bg-transparent"
+        />
+      ) : null}
+      {doc && doc.layers.length === 0 ? (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <div className="rounded-md bg-surface px-4 py-3 text-center shadow-ring">
+            <p className="text-sm text-fg">Empty canvas</p>
+            <p className="mt-1 text-xs text-muted">Add text, an image, or a shape.</p>
+          </div>
+        </div>
+      ) : null}
+      <div className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-md bg-surface px-1 shadow-ring">
+        <button type="button" aria-label="Zoom out" onClick={() => zoomBy(1 / 1.15)} className="flex size-10 items-center justify-center text-muted hover:text-fg">
+          <Minus className="size-4" />
+        </button>
+        <span className="w-12 text-center text-xs tabular-nums text-fg">{Math.round(view.zoom * 100)}%</span>
+        <button type="button" aria-label="Zoom in" onClick={() => zoomBy(1.15)} className="flex size-10 items-center justify-center text-muted hover:text-fg">
+          <Plus className="size-4" />
+        </button>
+        <button type="button" aria-label="Fit canvas" onClick={fit} className="flex size-10 items-center justify-center text-muted hover:text-fg">
+          <Maximize className="size-4" />
+        </button>
+      </div>
+    </div>
+  );
+}
