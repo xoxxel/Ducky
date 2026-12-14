@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, 
 import {
   ArrowUpToLine,
   ChevronLeft,
+  ChevronRight,
   Circle,
   Copy,
   Download,
@@ -236,11 +237,6 @@ export function EditorView() {
     }
   }
 
-  function addBlock() {
-    setElementsOpen(false);
-    useStudio.getState().addGroup();
-  }
-
   function openSheet(next: Sheet) {
     setElementsOpen(false);
     if (next === "inspect" && useStudio.getState().selectedId) {
@@ -328,9 +324,6 @@ export function EditorView() {
               </ToolButton>
               <ToolButton label="Line" onClick={() => addShape("line")}>
                 <Minus className="size-4" />
-              </ToolButton>
-              <ToolButton label="Block" onClick={addBlock}>
-                <Group className="size-4" />
               </ToolButton>
             </div>
             <div className="border-b border-line p-2">
@@ -420,21 +413,24 @@ export function EditorView() {
                         <span className="block h-1 w-9 rounded-full bg-muted/70" />
                       </ElementTile>
                     </div>
-                    <p className="mt-4 px-1 text-xs font-medium uppercase tracking-widest text-faint">Layout</p>
+                    {/* Blocks live in one place: the Library. */}
                     <button
                       type="button"
-                      onClick={addBlock}
-                      className="mt-2 flex min-h-16 w-full items-center gap-3 rounded-xl bg-bg px-3 text-left ring-1 ring-inset ring-line active:bg-elevated"
+                      onClick={() => {
+                        setElementsOpen(false);
+                        setLibraryTab("blocks");
+                      }}
+                      className="mt-3 flex min-h-14 w-full items-center gap-3 rounded-xl bg-bg px-3 text-left ring-1 ring-inset ring-line active:bg-elevated"
                     >
-                      <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent/15 text-accent">
-                        <Group className="size-5" aria-hidden="true" />
+                      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent/15 text-accent">
+                        <LibraryBig className="size-5" aria-hidden="true" />
                       </span>
-                      <span className="min-w-0">
-                        <span className="block text-sm font-medium text-fg">Block</span>
-                        <span className="mt-0.5 block text-xs leading-snug text-muted">Group items, move them together and align them inside.</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-medium text-fg">Blocks, icons and your components</span>
+                        <span className="mt-0.5 block text-xs leading-snug text-muted">Open the Library</span>
                       </span>
+                      <ChevronRight className="size-4 shrink-0 text-faint" aria-hidden="true" />
                     </button>
-                    <p className="mt-2 px-1 text-xs leading-relaxed text-faint">Tip: long-press any element on the canvas to add it to a block.</p>
                   </div>
                 </>
               ) : null}
