@@ -20,12 +20,12 @@ import {
 import { readImageFile } from "@/studio/images";
 import { useColorSampler } from "@/components/studio/color-sampler";
 import { onAssets } from "@/studio/images";
-import { hitTest, measure, renderDocument } from "@/studio/render";
-import { patchLayer, useStudio } from "@/studio/store";
-import type { HandleId, Layer, Point } from "@/studio/types";
+import { groupLayout, hitTest, measure, renderDocument } from "@/studio/render";
+import { childWorld, findLayer, patchLayer, useStudio } from "@/studio/store";
+import type { GroupLayer, HandleId, Layer, Point } from "@/studio/types";
 
 type Drag =
-  | { kind: "move"; id: string; startDoc: Point; origin: Point; moved: boolean }
+  | { kind: "move"; id: string; startDoc: Point; origin: Point; moved: boolean; drill: boolean }
   | {
       kind: "resize";
       id: string;
@@ -41,6 +41,18 @@ type Drag =
   | { kind: "pinch"; span: number; zoom: number; anchor: Point };
 
 const CORNERS = new Set<HandleId>(["nw", "ne", "se", "sw"]);
+
+/** The item of a block under a canvas point, if any. */
+function childAt(group: GroupLayer, point: Point): string | null {
+  const local = toLocal(group, point);
+  const items = groupLayout(group).items;
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    const item = items[index]!;
+    if (item.layer.locked) continue;
+    if (Math.abs(local.x - item.x) <= item.size.w / 2 && Math.abs(local.y - item.y) <= item.size.h / 2) return item.layer.id;
+  }
+  return null;
+}
 
 function cssVar(name: string, fallback: string) {
   const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -175,7 +187,7 @@ export function Stage() {
     ctx.translate(origin.x, origin.y);
     ctx.scale(active.zoom, active.zoom);
     const editingId = useStudio.getState().editing ? useStudio.getState().selectedId : null;
-    renderDocument(ctx, current, { hideGlyphs: editingId });
+    renderDocument(ctx, current, { hideGlyphs: editingId, editor: true });
     if (!sampler.active) paintSelection(ctx);
     ctx.restore();
     ctx.strokeStyle = "rgba(255, 255, 255, 0.1)";
@@ -205,7 +217,12 @@ export function Stage() {
   function paintSelection(ctx: CanvasRenderingContext2D) {
     const current = useStudio.getState();
     if (!current.doc || !current.selectedId) return;
-    const layer = current.doc.layers.find((item) => item.id === current.selectedId);
+    const found = findLayer(current.doc, current.selectedId);
+    if (found?.parent) {
+      paintChildSelection(ctx, found.parent, found.layer.id);
+      return;
+    }
+    const layer = found?.layer;
     if (!layer || layer.hidden) return;
     const size = measure(layer);
     const zoom = viewRef.current.zoom;
@@ -237,6 +254,32 @@ export function Stage() {
         }
       }
     }
+    ctx.restore();
+  }
+
+  function paintChildSelection(ctx: CanvasRenderingContext2D, group: GroupLayer, childId: string) {
+    if (group.hidden) return;
+    const zoom = viewRef.current.zoom;
+    const accent = cssVar("--color-accent", "#8eb4ff");
+    const outer = measure(group);
+    ctx.save();
+    ctx.translate(group.x, group.y);
+    ctx.rotate(group.rotation);
+    ctx.strokeStyle = accent;
+    ctx.globalAlpha = 0.45;
+    ctx.lineWidth = 1 / zoom;
+    ctx.setLineDash([6 / zoom, 5 / zoom]);
+    ctx.strokeRect(-outer.w / 2, -outer.h / 2, outer.w, outer.h);
+    ctx.restore();
+    const item = groupLayout(group).items.find((entry) => entry.layer.id === childId);
+    const world = childWorld(group, childId);
+    if (!item || !world) return;
+    ctx.save();
+    ctx.translate(world.x, world.y);
+    ctx.rotate(world.rotation);
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2 / zoom;
+    ctx.strokeRect(-item.size.w / 2, -item.size.h / 2, item.size.w, item.size.h);
     ctx.restore();
   }
 
@@ -385,7 +428,7 @@ export function Stage() {
             id: layer.id,
             handle,
             startDist: Math.max(8, Math.hypot(docPoint.x - layer.x, docPoint.y - layer.y)),
-            startSize: layer.type === "text" ? layer.size : layer.width,
+            startSize: layer.type === "text" ? layer.size : layer.type === "group" ? size.w : layer.width,
             startW: layer.type === "shape" ? layer.width : size.w,
             startH: layer.type === "shape" ? layer.height : size.h,
             moved: false,
@@ -395,9 +438,14 @@ export function Stage() {
       }
     }
     const hit = hitTest(current, docPoint, 6 / active.zoom);
-    useStudio.getState().select(hit ? hit.id : null);
+    const before = useStudio.getState().selectedId;
+    // A second tap on a block (or a tap on it while one of its items is selected) drills into the item.
+    const drill =
+      hit?.type === "group" &&
+      (before === hit.id || hit.children.some((child) => child.id === before));
+    if (!drill || before === hit?.id) useStudio.getState().select(hit ? hit.id : null);
     if (hit && !hit.locked) {
-      dragRef.current = { kind: "move", id: hit.id, startDoc: docPoint, origin: { x: hit.x, y: hit.y }, moved: false };
+      dragRef.current = { kind: "move", id: hit.id, startDoc: docPoint, origin: { x: hit.x, y: hit.y }, moved: false, drill };
       return;
     }
     dragRef.current = { kind: "pan", sx: screen.x, sy: screen.y, panX: active.panX, panY: active.panY };
@@ -534,6 +582,14 @@ export function Stage() {
     const drag = dragRef.current;
     guidesRef.current = [];
     dragRef.current = null;
+    if (drag?.kind === "move" && !drag.moved && drag.drill) {
+      const current = useStudio.getState().doc;
+      const group = current?.layers.find((item) => item.id === drag.id);
+      const childId = group?.type === "group" ? childAt(group, drag.startDoc) : null;
+      useStudio.getState().select(childId ?? drag.id);
+    } else if (drag?.kind === "move" && drag.moved && useStudio.getState().selectedId !== drag.id) {
+      useStudio.getState().select(drag.id);
+    }
     if (drag?.kind === "move" && drag.moved) {
       patchLayer(drag.id, (item) => {
         item.x = Math.round(item.x);
@@ -619,7 +675,13 @@ export function Stage() {
         const current = useStudio.getState().doc;
         if (!current) return;
         const screen = screenFromEvent(event);
-        const hit = hitTest(current, screenToDoc(screen, viewRef.current, current, viewport()));
+        const point = screenToDoc(screen, viewRef.current, current, viewport());
+        const hit = hitTest(current, point);
+        if (hit?.type === "group") {
+          const childId = childAt(hit, point);
+          if (childId) useStudio.getState().select(childId);
+          return;
+        }
         if (hit?.type === "text") {
           useStudio.getState().select(hit.id);
           useStudio.getState().startEditing();
@@ -664,11 +726,11 @@ export function Stage() {
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <div className="rounded-md bg-surface px-4 py-3 text-center shadow-ring">
             <p className="text-sm text-fg">Empty canvas</p>
-            <p className="mt-1 text-xs text-muted">Add text, an image, or a shape.</p>
+            <p className="mt-1 text-xs text-muted">Add text, an image, a shape or a block.</p>
           </div>
         </div>
       ) : null}
-      <div className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-md bg-surface px-1 shadow-ring">
+      <div className="absolute right-3 top-3 z-20 flex items-center gap-1 rounded-md bg-surface/95 px-1 shadow-ring backdrop-blur-sm lg:bottom-3 lg:left-1/2 lg:right-auto lg:top-auto lg:-translate-x-1/2">
         <button type="button" aria-label="Zoom out" onClick={() => zoomBy(1 / 1.15)} className="flex size-10 items-center justify-center text-muted hover:text-fg">
           <Minus className="size-4" />
         </button>

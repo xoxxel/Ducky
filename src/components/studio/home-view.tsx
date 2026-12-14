@@ -1,16 +1,7 @@
-import { useMemo, useState } from "react";
-import {
-  ArrowUpRight,
-  Clock3,
-  Copy,
-  FileImage,
-  Layers3,
-  Plus,
-  Shapes,
-  Trash2,
-} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Check, ChevronDown, Clock3, Copy, FileImage, Plus, Trash2, X } from "lucide-react";
 import { DocPreview } from "@/components/studio/doc-preview";
-import { FORMATS } from "@/studio/formats";
+import { FORMATS, formatById } from "@/studio/formats";
 import { TEMPLATES, type Template } from "@/studio/templates";
 import { useStudio } from "@/studio/store";
 import type { ProjectRecord } from "@/studio/types";
@@ -19,6 +10,7 @@ export function HomeView() {
   const projects = useStudio((state) => state.projects);
   const booted = useStudio((state) => state.booted);
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
 
   return (
     <div className="min-h-dvh bg-bg text-fg lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
@@ -33,18 +25,17 @@ export function HomeView() {
           </span>
         </a>
 
-        <a
-          href="#create"
+        <button
+          type="button"
+          onClick={() => setCreating(true)}
           className="mt-8 flex h-11 items-center justify-center gap-2 rounded-md bg-fg px-4 text-sm font-semibold text-bg transition-opacity hover:opacity-90"
         >
           <Plus className="size-4" aria-hidden="true" />
           New design
-        </a>
+        </button>
 
         <nav aria-label="Workspace navigation" className="mt-8 flex flex-col gap-1">
-          <NavLink href="#create" icon={<FileImage className="size-4" />} label="Create" active />
-          <NavLink href="#templates" icon={<Shapes className="size-4" />} label="Templates" />
-          <NavLink href="#recent" icon={<Clock3 className="size-4" />} label="Recent designs" />
+          <NavLink href="#recent" icon={<Clock3 className="size-4" />} label="Recent designs" active />
         </nav>
 
         <div className="mt-auto rounded-md bg-surface px-3 py-3 shadow-ring">
@@ -68,65 +59,25 @@ export function HomeView() {
           </div>
         </header>
 
-        <main className="mx-auto flex w-full max-w-7xl flex-col gap-12 px-4 py-8 pb-16 sm:px-6 lg:gap-14 lg:px-10 lg:py-10">
-          <section aria-labelledby="welcome-title" className="flex flex-col justify-between gap-6 sm:flex-row sm:items-center">
-            <div className="flex flex-col items-start gap-5">
-              <div>
-                <p className="text-xs font-medium uppercase tracking-[0.16em] text-accent">Your creative workspace</p>
-                <h1 id="welcome-title" className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">What will you make today?</h1>
-                <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted sm:text-base">
-                  Start with a canvas size or choose a layout. Everything you make stays ready to pick up here.
-                </p>
-              </div>
-              <a href="#create" className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-md bg-fg px-4 text-sm font-semibold text-bg transition-opacity hover:opacity-90">
+        <main className="mx-auto flex w-full max-w-7xl flex-col gap-8 px-4 py-6 pb-16 sm:px-6 lg:gap-12 lg:px-10 lg:py-10">
+          <section aria-labelledby="welcome-title" className="flex items-center gap-4 rounded-2xl bg-surface p-4 shadow-ring sm:p-6">
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-medium uppercase tracking-[0.16em] text-accent">Your creative workspace</p>
+              <h1 id="welcome-title" className="mt-2 text-2xl font-semibold tracking-tight sm:text-4xl">What will you make today?</h1>
+              <button
+                type="button"
+                onClick={() => setCreating(true)}
+                className="mt-4 inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-fg px-5 text-sm font-semibold text-bg transition-opacity hover:opacity-90 active:opacity-80"
+              >
                 <Plus className="size-4" aria-hidden="true" />
-                Create a design
-              </a>
+                New design
+              </button>
             </div>
             <img
               src="/ducky-mascot.jpg"
               alt="Ducky, a cheerful duck artist wearing a paint-splattered beret and holding a paintbrush"
-              className="aspect-square w-full max-w-xs rounded-lg object-cover shadow-ring sm:w-56 lg:w-64"
+              className="aspect-square w-24 shrink-0 rounded-xl object-cover shadow-ring sm:w-40 lg:w-48"
             />
-          </section>
-
-          <section id="create" aria-labelledby="create-title" className="scroll-mt-20">
-            <SectionHeading
-              icon={<FileImage className="size-4" />}
-              title="Start with a size"
-              description="Choose a ready-made canvas for the platform you’re designing for."
-            />
-            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
-              {FORMATS.map((format) => (
-                <button
-                  key={format.id}
-                  type="button"
-                  onClick={() => void useStudio.getState().createBlank(format.id)}
-                  className="group rounded-lg bg-surface p-3 text-left shadow-ring transition-[background-color,box-shadow,transform] duration-150 hover:-translate-y-0.5 hover:bg-elevated hover:shadow-pop focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                >
-                  <FormatMark w={format.w} h={format.h} />
-                  <span className="mt-3 block text-sm font-medium text-fg">{format.name}</span>
-                  <span className="mt-1 flex items-center justify-between gap-2 text-xs text-faint">
-                    <span>{format.network}</span>
-                    <span className="tabular-nums">{format.w}×{format.h}</span>
-                  </span>
-                </button>
-              ))}
-            </div>
-          </section>
-
-          <section id="templates" aria-labelledby="templates-title" className="scroll-mt-20">
-            <SectionHeading
-              icon={<Layers3 className="size-4" />}
-              title="Start from a layout"
-              description="A considered starting point, ready for your own words and images."
-              action={<a href="#templates-grid" className="inline-flex items-center gap-1 text-sm text-muted transition-colors hover:text-fg">Browse layouts <ArrowUpRight className="size-4" aria-hidden="true" /></a>}
-            />
-            <div id="templates-grid" className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-              {TEMPLATES.slice(0, 8).map((template) => (
-                <TemplateCard key={template.id} template={template} />
-              ))}
-            </div>
           </section>
 
           <section id="recent" aria-labelledby="recent-title" className="scroll-mt-20">
@@ -143,11 +94,11 @@ export function HomeView() {
                   <FileImage className="size-5" aria-hidden="true" />
                 </span>
                 <p className="mt-4 text-sm font-medium text-fg">Your workspace is ready</p>
-                <p className="mt-1 max-w-sm text-sm leading-relaxed text-muted">Create your first design from a canvas size or choose a layout above.</p>
-                <a href="#create" className="mt-4 inline-flex h-10 items-center gap-2 rounded-md bg-elevated px-3 text-sm font-medium text-fg transition-colors hover:bg-raised">
+                <p className="mt-1 max-w-sm text-sm leading-relaxed text-muted">Pick a size or a ready-made template to make your first design.</p>
+                <button type="button" onClick={() => setCreating(true)} className="mt-4 inline-flex h-11 items-center gap-2 rounded-md bg-elevated px-4 text-sm font-medium text-fg transition-colors hover:bg-raised">
                   <Plus className="size-4" aria-hidden="true" />
                   Start designing
-                </a>
+                </button>
               </div>
             ) : (
               <ul className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
@@ -165,7 +116,162 @@ export function HomeView() {
           </section>
         </main>
       </div>
+      {creating ? <CreateSheet onClose={() => setCreating(false)} /> : null}
     </div>
+  );
+}
+
+const PRESETS: { id: string; label: string }[] = [
+  { id: "ig-square", label: "Square" },
+  { id: "ig-portrait", label: "Portrait" },
+  { id: "ig-story", label: "Story" },
+  { id: "x-post", label: "Wide" },
+];
+
+function ratioLabel(w: number, h: number): string {
+  const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+  const d = gcd(w, h);
+  const rw = w / d;
+  const rh = h / d;
+  return rw <= 32 && rh <= 32 ? `${rw}:${rh}` : `${w}×${h}`;
+}
+
+function CreateSheet({ onClose }: { onClose: () => void }) {
+  const [formatId, setFormatId] = useState(PRESETS[0]!.id);
+  const [showAll, setShowAll] = useState(false);
+  const format = formatById(formatId);
+  const extra = FORMATS.filter((item) => !PRESETS.some((preset) => preset.id === item.id));
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = overflow;
+    };
+  }, [onClose]);
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-labelledby="create-title">
+      <button type="button" aria-label="Close" className="absolute inset-0 cursor-default bg-black/55" onClick={onClose} />
+      <div className="relative flex max-h-[92svh] w-full max-w-xl flex-col rounded-t-3xl bg-surface shadow-pop sm:rounded-3xl">
+        <div className="flex shrink-0 items-center justify-between px-5 pb-2 pt-4">
+          <span className="absolute left-1/2 top-2 h-1 w-10 -translate-x-1/2 rounded-full bg-line-strong sm:hidden" aria-hidden="true" />
+          <h2 id="create-title" className="text-lg font-semibold tracking-tight">New design</h2>
+          <button type="button" aria-label="Close" onClick={onClose} className="flex size-11 items-center justify-center rounded-full text-muted hover:bg-elevated hover:text-fg">
+            <X className="size-5" />
+          </button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-dock">
+          <p className="text-xs font-medium uppercase tracking-widest text-faint">Size</p>
+          <div className="mt-3 grid grid-cols-4 gap-2" role="radiogroup" aria-label="Canvas size">
+            {PRESETS.map((preset) => {
+              const item = formatById(preset.id);
+              return (
+                <SizeTile
+                  key={preset.id}
+                  selected={formatId === preset.id}
+                  onSelect={() => setFormatId(preset.id)}
+                  w={item.w}
+                  h={item.h}
+                  title={preset.label}
+                  meta={ratioLabel(item.w, item.h)}
+                />
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            aria-expanded={showAll}
+            onClick={() => setShowAll((open) => !open)}
+            className="mt-3 flex min-h-10 items-center gap-1 text-sm text-muted hover:text-fg"
+          >
+            More sizes
+            <ChevronDown className={`size-4 transition-transform ${showAll ? "rotate-180" : ""}`} aria-hidden="true" />
+          </button>
+          {showAll ? (
+            <ul className="mt-1 flex flex-col gap-1" role="radiogroup" aria-label="More canvas sizes">
+              {extra.map((item) => (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={formatId === item.id}
+                    onClick={() => setFormatId(item.id)}
+                    className={`flex min-h-12 w-full items-center justify-between gap-3 rounded-xl px-3 text-left text-sm ${formatId === item.id ? "bg-elevated text-fg ring-1 ring-inset ring-accent" : "bg-bg text-muted"}`}
+                  >
+                    <span>
+                      {item.network} · {item.name}
+                    </span>
+                    <span className="text-xs tabular-nums text-faint">{item.w}×{item.h}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => void useStudio.getState().createBlank(formatId)}
+            className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-fg px-4 text-sm font-semibold text-bg hover:opacity-90 active:opacity-80"
+          >
+            <Plus className="size-4" aria-hidden="true" />
+            Create blank · <span className="tabular-nums">{format.w}×{format.h}</span>
+          </button>
+
+          <p className="mt-7 text-xs font-medium uppercase tracking-widest text-faint">Or start from a template</p>
+          <div className="-mx-5 mt-3 flex snap-x gap-3 overflow-x-auto px-5 pb-2">
+            {TEMPLATES.map((template) => (
+              <TemplateCard key={template.id} template={template} />
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SizeTile({
+  selected,
+  onSelect,
+  w,
+  h,
+  title,
+  meta,
+}: {
+  selected: boolean;
+  onSelect: () => void;
+  w: number;
+  h: number;
+  title: string;
+  meta: string;
+}) {
+  const landscape = w > h;
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      onClick={onSelect}
+      className={`relative flex flex-col items-center gap-2 rounded-xl px-1 pb-2.5 pt-3 text-center transition-colors ${selected ? "bg-elevated ring-2 ring-inset ring-accent" : "bg-bg ring-1 ring-inset ring-line"}`}
+    >
+      {selected ? (
+        <span className="absolute right-1.5 top-1.5 flex size-4 items-center justify-center rounded-full bg-accent text-bg" aria-hidden="true">
+          <Check className="size-3" />
+        </span>
+      ) : null}
+      <span className="flex h-12 w-full items-center justify-center" aria-hidden="true">
+        <span
+          className={`rounded-[3px] ${selected ? "bg-accent/70" : "bg-raised ring-1 ring-line-strong"}`}
+          style={{ aspectRatio: `${w} / ${h}`, height: landscape ? "auto" : "100%", width: landscape ? "80%" : "auto" }}
+        />
+      </span>
+      <span className="text-xs font-medium text-fg">{title}</span>
+      <span className="-mt-1.5 text-[11px] tabular-nums text-faint">{meta}</span>
+    </button>
   );
 }
 
@@ -219,15 +325,14 @@ function TemplateCard({ template }: { template: Template }) {
     <button
       type="button"
       onClick={() => void useStudio.getState().createFromTemplate(template.id)}
-      className="group overflow-hidden rounded-lg bg-surface text-left shadow-ring transition-[background-color,box-shadow,transform] duration-150 hover:-translate-y-0.5 hover:bg-elevated hover:shadow-pop focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+      className="w-36 shrink-0 snap-start overflow-hidden rounded-xl bg-bg text-left ring-1 ring-inset ring-line transition-colors hover:bg-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent active:bg-elevated"
     >
-      <DocPreview doc={doc} />
-      <span className="flex items-start justify-between gap-2 px-3 pb-3 pt-3">
-        <span className="min-w-0">
-          <span className="block truncate text-sm font-medium text-fg">{template.name}</span>
-          <span className="mt-1 block truncate text-xs text-faint">{template.description}</span>
+      <DocPreview doc={doc} className="h-36" />
+      <span className="block px-2.5 pb-2.5 pt-2">
+        <span className="block truncate text-sm font-medium text-fg">{template.name}</span>
+        <span className="mt-0.5 block truncate text-[11px] tabular-nums text-faint">
+          {doc.width}×{doc.height}
         </span>
-        <ArrowUpRight className="mt-0.5 size-4 shrink-0 text-faint transition-colors group-hover:text-accent" aria-hidden="true" />
       </span>
     </button>
   );
@@ -277,27 +382,6 @@ function RecentRow({
         </span>
       )}
     </li>
-  );
-}
-
-function FormatMark({ w, h }: { w: number; h: number }) {
-  const landscape = w > h;
-  return (
-    <span className="flex h-24 items-center justify-center rounded-md bg-stage transition-colors group-hover:bg-bg">
-      <span
-        className="flex max-h-[76%] max-w-[76%] flex-col justify-center gap-2 rounded-sm bg-raised p-2 shadow-ring"
-        style={{
-          aspectRatio: `${w} / ${h}`,
-          height: landscape ? "auto" : "76%",
-          width: landscape ? "76%" : "auto",
-        }}
-        aria-hidden="true"
-      >
-        <span className="h-1 w-1/3 rounded-full bg-accent/80" />
-        <span className="h-1 w-4/5 rounded-full bg-muted/60" />
-        <span className="h-1 w-3/5 rounded-full bg-muted/40" />
-      </span>
-    </span>
   );
 }
 

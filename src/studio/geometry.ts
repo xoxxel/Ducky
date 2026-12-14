@@ -79,6 +79,7 @@ export function clampPan(
 }
 
 export function handlesFor(layer: Layer, size: Size, zoom: number): HandleId[] {
+  if (layer.type === "group") return ["rotate"];
   const ids: HandleId[] = ["nw", "ne", "se", "sw", "rotate"];
   if (layer.type === "image") return ids;
   if (size.w * zoom > 64) ids.push("e", "w");

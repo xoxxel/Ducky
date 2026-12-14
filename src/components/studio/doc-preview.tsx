@@ -4,7 +4,7 @@ import { renderDocument } from "@/studio/render";
 import { useStudio } from "@/studio/store";
 import type { DesignDoc } from "@/studio/types";
 
-export function DocPreview({ doc }: { doc: DesignDoc }) {
+export function DocPreview({ doc, className = "h-48" }: { doc: DesignDoc; className?: string }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fontsReady = useStudio((state) => state.fontsReady);
   const landscape = doc.width > doc.height;
@@ -37,7 +37,7 @@ export function DocPreview({ doc }: { doc: DesignDoc }) {
   }, [doc, fontsReady]);
 
   return (
-    <div className="flex h-48 items-center justify-center bg-stage">
+    <div className={`flex items-center justify-center bg-stage ${className}`}>
       <div
         className="max-h-[86%] max-w-[86%]"
         style={{

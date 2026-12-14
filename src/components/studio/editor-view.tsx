@@ -1,16 +1,25 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import {
+  ArrowUpToLine,
   ChevronLeft,
   Circle,
+  Copy,
   Download,
+  Frame,
   GripHorizontal,
+  Group,
   ImagePlus,
   Layers,
+  LogOut,
   Minus,
+  Pencil,
   Redo2,
+  Shapes,
   Square,
+  Trash2,
   Type,
   Undo2,
+  Ungroup,
 } from "lucide-react";
 import { IconButton, cx, useScrub } from "@/components/studio/controls";
 import { ColorSamplerProvider } from "@/components/studio/color-sampler";
@@ -20,7 +29,7 @@ import { LayersPanel } from "@/components/studio/layers-panel";
 import { Stage } from "@/components/studio/stage";
 import { downloadBlob, exportPng, fileName } from "@/studio/export";
 import { readImageFile } from "@/studio/images";
-import { useStudio, type Sheet } from "@/studio/store";
+import { findLayer, patchLayer, useStudio, type Sheet } from "@/studio/store";
 import type { ShapeKind } from "@/studio/types";
 
 export function EditorView() {
@@ -32,13 +41,15 @@ export function EditorView() {
   const fileRef = useRef<HTMLInputElement>(null);
   const targetRef = useRef<ImageTarget>("layer");
   const [exportOpen, setExportOpen] = useState(false);
-  const [shapesOpen, setShapesOpen] = useState(false);
+  const [elementsOpen, setElementsOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sheetHeight, setSheetHeight] = useState(55);
   const sheetDrag = useRef<{ pointerId: number; startY: number; startHeight: number; moved: boolean } | null>(null);
   const sheetWasDragged = useRef(false);
   const scrub = useScrub();
-  const layer = doc?.layers.find((item) => item.id === selectedId) ?? null;
+  const found = findLayer(doc, selectedId);
+  const layer = found?.layer ?? null;
+  const parent = found?.parent ?? null;
   const maxSheetHeight = typeof window === "undefined" ? 78 : Math.max(48, Math.min(92, ((window.innerHeight - 300) / window.innerHeight) * 100));
 
   useEffect(() => {
@@ -114,7 +125,7 @@ export function EditorView() {
         useStudio.getState().select(null);
         useStudio.getState().setSheet("none");
         setExportOpen(false);
-        setShapesOpen(false);
+        setElementsOpen(false);
         return;
       }
       if ((event.key === "[" || event.key === "]") && useStudio.getState().selectedId) {
@@ -165,6 +176,13 @@ export function EditorView() {
       const target = targetRef.current;
       if (target === "background") useStudio.getState().setBackgroundImage(src);
       else if (target === "replace") useStudio.getState().replaceImage(src);
+      else if (target === "block") {
+        const state = useStudio.getState();
+        const hit = findLayer(state.doc, state.selectedId);
+        const groupId = hit?.layer.type === "group" ? hit.layer.id : hit?.parent?.id;
+        if (groupId) state.addImageToGroup(groupId, src);
+        else state.addImage(src);
+      }
       else useStudio.getState().addImage(src);
     } catch {
       useStudio.getState().showToast("Couldn’t read that image.");
@@ -200,13 +218,28 @@ export function EditorView() {
     }
   }
 
-  function addShape(shape: ShapeKind) {
-    setShapesOpen(false);
+  function addShape(shape: ShapeKind, rounded = false) {
+    setElementsOpen(false);
     useStudio.getState().addShape(shape);
+    const state = useStudio.getState();
+    if (rounded && state.selectedId && state.doc) {
+      const radius = Math.round(Math.min(state.doc.width, state.doc.height) * 0.05);
+      patchLayer(state.selectedId, (item) => {
+        if (item.type === "shape") {
+          item.radius = radius;
+          item.name = item.name.replace("Rectangle", "Rounded");
+        }
+      }, false);
+    }
+  }
+
+  function addBlock() {
+    setElementsOpen(false);
+    useStudio.getState().addGroup();
   }
 
   function openSheet(next: Sheet) {
-    setShapesOpen(false);
+    setElementsOpen(false);
     if (next === "inspect" && useStudio.getState().selectedId) {
       useStudio.getState().setSheet("inspect");
       return;
@@ -277,7 +310,7 @@ export function EditorView() {
 
         <div className="flex min-h-0 flex-1">
           <aside className="hidden w-60 shrink-0 flex-col border-r border-line lg:flex">
-            <div className="grid grid-cols-5 gap-1 border-b border-line p-2">
+            <div className="grid grid-cols-3 gap-1 border-b border-line p-2">
               <ToolButton label="Text" onClick={() => useStudio.getState().addText()}>
                 <Type className="size-4" />
               </ToolButton>
@@ -293,6 +326,9 @@ export function EditorView() {
               <ToolButton label="Line" onClick={() => addShape("line")}>
                 <Minus className="size-4" />
               </ToolButton>
+              <ToolButton label="Block" onClick={addBlock}>
+                <Group className="size-4" />
+              </ToolButton>
             </div>
             <LayersPanel />
           </aside>
@@ -302,7 +338,7 @@ export function EditorView() {
           </aside>
         </div>
 
-        <div className="shrink-0 border-t border-line lg:hidden">
+        <div className={cx("relative shrink-0 lg:hidden", sheet !== "none" ? "border-t border-line" : "bg-stage px-3 pb-dock pt-2")}>
           {sheet !== "none" ? (
             <div
               className={`flex flex-col bg-surface ${sheetDrag.current?.moved ? "" : "transition-[height] duration-200 ease-out motion-reduce:transition-none"}`}
@@ -343,46 +379,99 @@ export function EditorView() {
             </div>
           ) : (
             <>
-              {layer ? (
-                <div className="flex items-center gap-1 border-b border-line px-2 py-1">
-                  <span className="min-w-0 flex-1 truncate px-1 text-xs text-muted">{layer.name}</span>
-                  <button type="button" onClick={() => openSheet("inspect")} className="h-10 rounded-md px-3 text-sm text-fg">
-                    Edit
-                  </button>
-                  <button type="button" onClick={() => useStudio.getState().duplicateSelected()} className="h-10 rounded-md px-2 text-sm text-muted">
-                    Copy
-                  </button>
-                  <button type="button" onClick={() => useStudio.getState().reorder(layer.id, 1)} className="h-10 rounded-md px-2 text-sm text-muted">
-                    Front
-                  </button>
-                  <button type="button" onClick={() => useStudio.getState().deleteSelected()} className="h-10 rounded-md px-2 text-sm text-danger">
-                    Delete
-                  </button>
-                </div>
+              {elementsOpen ? (
+                <>
+                  <button type="button" aria-label="Close elements" className="fixed inset-0 z-30 cursor-default bg-black/30" onClick={() => setElementsOpen(false)} />
+                  <div
+                    role="dialog"
+                    aria-label="Elements"
+                    className="absolute inset-x-3 bottom-full z-40 mb-1 rounded-2xl bg-surface p-3 shadow-pop"
+                  >
+                    <p className="px-1 text-xs font-medium uppercase tracking-widest text-faint">Shapes</p>
+                    <div className="mt-2 grid grid-cols-4 gap-2">
+                      <ElementTile label="Rectangle" onClick={() => addShape("rect")}>
+                        <span className="block h-6 w-9 rounded-[2px] bg-muted/70" />
+                      </ElementTile>
+                      <ElementTile label="Rounded" onClick={() => addShape("rect", true)}>
+                        <span className="block h-6 w-9 rounded-md bg-muted/70" />
+                      </ElementTile>
+                      <ElementTile label="Circle" onClick={() => addShape("ellipse")}>
+                        <span className="block size-7 rounded-full bg-muted/70" />
+                      </ElementTile>
+                      <ElementTile label="Line" onClick={() => addShape("line")}>
+                        <span className="block h-1 w-9 rounded-full bg-muted/70" />
+                      </ElementTile>
+                    </div>
+                    <p className="mt-4 px-1 text-xs font-medium uppercase tracking-widest text-faint">Layout</p>
+                    <button
+                      type="button"
+                      onClick={addBlock}
+                      className="mt-2 flex min-h-16 w-full items-center gap-3 rounded-xl bg-bg px-3 text-left ring-1 ring-inset ring-line active:bg-elevated"
+                    >
+                      <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent/15 text-accent">
+                        <Group className="size-5" aria-hidden="true" />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-sm font-medium text-fg">Block</span>
+                        <span className="mt-0.5 block text-xs leading-snug text-muted">Group items, move them together and align them inside.</span>
+                      </span>
+                    </button>
+                  </div>
+                </>
               ) : null}
-              <div className="relative grid grid-cols-5 pb-safe">
-                <TabButton label="Text" onClick={() => useStudio.getState().addText()}>
-                  <Type className="size-5" />
-                </TabButton>
-                <TabButton label="Image" onClick={() => requestImage("layer")}>
-                  <ImagePlus className="size-5" />
-                </TabButton>
-                <TabButton label="Shape" pressed={shapesOpen} onClick={() => setShapesOpen((open) => !open)}>
-                  <Square className="size-5" />
-                </TabButton>
-                <TabButton label="Layers" onClick={() => openSheet("layers")}>
-                  <Layers className="size-5" />
-                </TabButton>
-                <TabButton label="Canvas" onClick={() => openSheet("inspect")}>
-                  <Square className="size-5" />
-                </TabButton>
-                {shapesOpen ? (
-                  <div className="absolute bottom-full left-1/2 z-30 mb-2 w-44 -translate-x-1/2 rounded-md bg-surface p-1 shadow-pop">
-                    <ExportItem label="Rectangle" onClick={() => addShape("rect")} />
-                    <ExportItem label="Circle" onClick={() => addShape("ellipse")} />
-                    <ExportItem label="Line" onClick={() => addShape("line")} />
+              <div className="overflow-hidden rounded-2xl bg-surface shadow-pop">
+                {layer ? (
+                  <div className="flex items-center gap-0.5 border-b border-line px-1.5 py-1">
+                    <span className="flex min-w-0 flex-1 items-center gap-1.5 px-1.5 text-xs text-muted">
+                      {parent ? <Group className="size-3.5 shrink-0 text-accent" aria-hidden="true" /> : null}
+                      <span className="truncate">{layer.name}</span>
+                    </span>
+                    <ActionButton label="Edit" onClick={() => openSheet("inspect")}>
+                      <Pencil className="size-4" />
+                    </ActionButton>
+                    <ActionButton label="Copy" onClick={() => useStudio.getState().duplicateSelected()}>
+                      <Copy className="size-4" />
+                    </ActionButton>
+                    {parent ? (
+                      <ActionButton label="Take out" onClick={() => useStudio.getState().moveOutOfGroup(layer.id)}>
+                        <LogOut className="size-4" />
+                      </ActionButton>
+                    ) : layer.type === "group" ? (
+                      <ActionButton label="Ungroup" onClick={() => useStudio.getState().ungroup(layer.id)}>
+                        <Ungroup className="size-4" />
+                      </ActionButton>
+                    ) : (
+                      <ActionButton label="Block" onClick={() => useStudio.getState().wrapInGroup(layer.id)}>
+                        <Group className="size-4" />
+                      </ActionButton>
+                    )}
+                    {parent ? null : (
+                      <ActionButton label="Front" onClick={() => useStudio.getState().reorder(layer.id, 1)}>
+                        <ArrowUpToLine className="size-4" />
+                      </ActionButton>
+                    )}
+                    <ActionButton label="Delete" danger onClick={() => useStudio.getState().deleteSelected()}>
+                      <Trash2 className="size-4" />
+                    </ActionButton>
                   </div>
                 ) : null}
+                <div className="grid grid-cols-5">
+                  <TabButton label="Text" onClick={() => useStudio.getState().addText()}>
+                    <Type className="size-5" />
+                  </TabButton>
+                  <TabButton label="Image" onClick={() => requestImage("layer")}>
+                    <ImagePlus className="size-5" />
+                  </TabButton>
+                  <TabButton label="Elements" pressed={elementsOpen} onClick={() => setElementsOpen((open) => !open)}>
+                    <Shapes className="size-5" />
+                  </TabButton>
+                  <TabButton label="Layers" onClick={() => openSheet("layers")}>
+                    <Layers className="size-5" />
+                  </TabButton>
+                  <TabButton label="Canvas" onClick={() => openSheet("inspect")}>
+                    <Frame className="size-5" />
+                  </TabButton>
+                </div>
               </div>
             </>
           )}
@@ -431,9 +520,48 @@ function TabButton({
       type="button"
       onClick={onClick}
       aria-pressed={pressed}
-      className={cx("flex h-16 flex-col items-center justify-center gap-1 text-xs", pressed ? "text-fg" : "text-muted")}
+      className={cx("flex h-16 flex-col items-center justify-center gap-1 text-xs active:bg-elevated", pressed ? "text-accent" : "text-muted")}
     >
       {children}
+      {label}
+    </button>
+  );
+}
+
+function ActionButton({
+  label,
+  onClick,
+  danger,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  danger?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cx(
+        "flex h-12 min-w-12 flex-col items-center justify-center gap-0.5 rounded-lg px-1.5 text-[11px] leading-none active:bg-elevated",
+        danger ? "text-danger" : "text-muted",
+      )}
+    >
+      {children}
+      {label}
+    </button>
+  );
+}
+
+function ElementTile({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex h-20 flex-col items-center justify-center gap-2 rounded-xl bg-bg text-xs text-muted ring-1 ring-inset ring-line active:bg-elevated"
+    >
+      <span className="flex h-8 items-center justify-center" aria-hidden="true">{children}</span>
       {label}
     </button>
   );

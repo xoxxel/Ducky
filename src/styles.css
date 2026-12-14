@@ -88,6 +88,12 @@
   padding-bottom: max(2rem, env(safe-area-inset-bottom));
 }
 
+/* Floating mobile dock: always clear of the home indicator / gesture bar, even on Android
+   WebViews that report a zero safe-area inset in edge-to-edge mode. */
+@utility pb-dock {
+  padding-bottom: max(1.25rem, calc(var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) + 0.75rem));
+}
+
 @utility pt-safe {
   padding-top: max(0rem, env(safe-area-inset-top));
 }
