@@ -521,6 +521,15 @@ test("renders the manifest with the per-app name", () => {
   assert.equal(manifest.icons[0].src, "/__grok/icon-180.png");
 });
 
+test("preserves app-provided PWA manifest and touch icon links", () => {
+  const html =
+    '<html><head><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/ducky-icon-180.png"></head><body></body></html>';
+  const output = injectGrokPwaHead(html);
+  assert.match(output, /href="\/manifest\.webmanifest"/);
+  assert.match(output, /href="\/ducky-icon-180\.png"/);
+  assert.doesNotMatch(output, /href="\/__grok\/(?:manifest\.webmanifest|icon-180\.png)"/);
+});
+
 // Tripwires: the deployed-app path only works if Nitro scans server/ — an
 // accidental edit that drops serverDir or the middleware file would otherwise
 // fail silently (published apps would just render the app for ?install=1).
