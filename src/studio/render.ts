@@ -223,7 +223,7 @@ function paintText(ctx: CanvasRenderingContext2D, layer: TextLayer, hideGlyphs: 
 
 function paintImage(ctx: CanvasRenderingContext2D, layer: Extract<Layer, { type: "image" }>) {
   const size = measure(layer);
-  const image = getImage(tintSvgSource(layer.src, layer.tint ?? "#202124", layer.strokeWidth));
+  const image = getImage(layer.svgColors === "original" ? layer.src : tintSvgSource(layer.src, layer.tint ?? "#202124", layer.strokeWidth));
   if (layer.shadow) setShadow(ctx);
   ctx.save();
   if (layer.radius > 0) {

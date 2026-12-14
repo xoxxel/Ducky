@@ -461,12 +461,27 @@ function ImageInspector({ layer }: { layer: Extract<Layer, { type: "image" }> })
         {layer.icon ? "Replace with an image" : "Replace image"}
       </button>
       {/^data:image\/svg\+xml[;,]/i.test(layer.src) ? (
-        <ColorField label="SVG color" value={layer.tint ?? "#202124"} onChange={(tint) => {
-          if (!tint) return;
-          live(layer.id, (item) => {
-            if (item.type === "image") item.tint = tint;
-          });
-        }} />
+        <>
+          <Segmented
+            label="SVG colors"
+            value={layer.svgColors === "original" ? "original" : "single"}
+            options={[
+              { value: "original", label: "Original colors" },
+              { value: "single", label: "One color" },
+            ]}
+            onChange={(mode) => patchLayer(layer.id, (item) => {
+              if (item.type === "image") item.svgColors = mode;
+            }, true)}
+          />
+          {layer.svgColors === "original" ? null : (
+            <ColorField label="SVG color" value={layer.tint ?? "#202124"} onChange={(tint) => {
+              if (!tint) return;
+              live(layer.id, (item) => {
+                if (item.type === "image") item.tint = tint;
+              });
+            }} />
+          )}
+        </>
       ) : null}
       {layer.strokeWidth !== undefined ? (
         <SliderField label="Line width" min={0.5} max={4} step={0.25} value={layer.strokeWidth} format={(value) => value.toFixed(2)} onChange={(strokeWidth) => live(layer.id, (item) => {

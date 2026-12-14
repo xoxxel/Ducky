@@ -5,9 +5,9 @@
 import { create } from "zustand";
 import { loadFonts } from "@/studio/fonts";
 import { idbLibraryAll, idbLibraryDelete, idbLibraryPut } from "@/studio/idb";
-import { whenDecoded } from "@/studio/images";
+import { isSvgSource, whenDecoded } from "@/studio/images";
 import { uid } from "@/studio/palette";
-import { measure, renderThumb } from "@/studio/render";
+import { measure, renderDocument, renderThumb } from "@/studio/render";
 import { cloneLayer, findLayer, useStudio } from "@/studio/store";
 import type { DesignDoc, ImageLayer, Layer, LibraryItem } from "@/studio/types";
 
@@ -55,8 +55,32 @@ export function searchIcons(icons: Icon[], query: string): Icon[] {
 
 const THUMB_PAD = 0.12;
 
-/** Renders a single layer on a square thumbnail (JPEG data URL). */
-/** `minEdge` keeps small pieces (a badge) small in the preview instead of filling it. */
+/** Preview background that shows light and dark artwork alike. */
+export const CHECKER = "checker";
+
+function checkerThumb(doc: DesignDoc, size = 240): string {
+  const canvas = document.createElement("canvas");
+  const scale = size / Math.max(doc.width, doc.height);
+  canvas.width = Math.max(1, Math.round(doc.width * scale));
+  canvas.height = Math.max(1, Math.round(doc.height * scale));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return "";
+  const cell = 12;
+  for (let y = 0; y < canvas.height; y += cell) {
+    for (let x = 0; x < canvas.width; x += cell) {
+      ctx.fillStyle = (x / cell + y / cell) % 2 === 0 ? "#d9dae0" : "#b9bbc4";
+      ctx.fillRect(x, y, cell, cell);
+    }
+  }
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  renderDocument(ctx, { ...doc, background: { ...doc.background, color: "transparent", color2: "transparent" } });
+  return canvas.toDataURL("image/jpeg", 0.8);
+}
+
+/**
+ * Renders a single layer on a square thumbnail (JPEG data URL). `background` is a
+ * color or CHECKER. `minEdge` keeps small pieces (a badge) small instead of filling it.
+ */
 export async function previewLayer(layer: Layer, background: string, minEdge = 0): Promise<string> {
   const shown: Layer = { ...cloneLayer(layer), rotation: 0, hidden: false, opacity: 1 };
   // Fonts and images must be ready before measuring, or the size is wrong.
@@ -86,7 +110,7 @@ export async function previewLayer(layer: Layer, background: string, minEdge = 0
   shown.x = doc.width / 2;
   shown.y = doc.height / 2;
   doc.layers = [shown];
-  return renderThumb(doc, 240);
+  return background === CHECKER ? checkerThumb(doc) : renderThumb(doc, 240);
 }
 
 type LibraryState = {
@@ -125,6 +149,15 @@ export const useLibrary = create<LibraryState>((set, get) => {
       try {
         const rows = await idbLibraryAll();
         set({ items: rows.sort((a, b) => b.createdAt - a.createdAt), status: "ready" });
+        // Uploaded SVGs saved before "original colors" existed were drawn as one flat color.
+        for (const item of rows) {
+          const layer = item.layer;
+          if (layer.type !== "image" || layer.icon || layer.svgColors || !isSvgSource(layer.src)) continue;
+          const fixed: LibraryItem = { ...item, layer: { ...layer, svgColors: "original" } };
+          fixed.thumb = await previewLayer(fixed.layer, CHECKER);
+          await store(fixed);
+        }
+        set({ items: [...get().items].sort((a, b) => b.createdAt - a.createdAt) });
       } catch {
         set({ status: "error" });
       }
@@ -164,8 +197,9 @@ export const useLibrary = create<LibraryState>((set, get) => {
         src,
         width: Math.round(unit * 0.3),
         radius: 0,
+        svgColors: "original",
       };
-      return store({ id: uid(), name: layer.name, layer, unit, thumb: await previewLayer(layer, "#e9e9ec"), createdAt: Date.now() });
+      return store({ id: uid(), name: layer.name, layer, unit, thumb: await previewLayer(layer, CHECKER), createdAt: Date.now() });
     },
 
     rename: async (id, name) => {
