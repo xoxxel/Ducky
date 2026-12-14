@@ -1,7 +1,14 @@
-import { ChevronDown, ChevronUp, Eye, EyeOff, Group, Image as ImageIcon, Lock, LockOpen, Square, Type } from "lucide-react";
+import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { ChevronDown, ChevronUp, Eye, EyeOff, Group, Image as ImageIcon, Lock, LockOpen, Pencil, Square, Type } from "lucide-react";
 import { cx, useScrub } from "@/components/studio/controls";
+import { LayerMenu } from "@/components/studio/layer-menu";
 import { useStudio } from "@/studio/store";
 import type { Layer } from "@/studio/types";
+
+const LONG_PRESS_MS = 450;
+const MOVE_TOLERANCE = 8;
+
+type Menu = { id: string; x: number; y: number };
 
 function Mark({ layer }: { layer: Layer }) {
   const className = "size-4 shrink-0 text-faint";
@@ -11,12 +18,29 @@ function Mark({ layer }: { layer: Layer }) {
   return <Square className={className} />;
 }
 
+/** Touch screens: names are plain text (tapping shouldn't pop the keyboard); rename from the menu. */
+function coarsePointer() {
+  return typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
+}
+
+/** Selects a layer and opens its settings (on phones the inspector sheet replaces this list). */
+function editLayer(id: string) {
+  const state = useStudio.getState();
+  state.select(id);
+  state.setSheet("inspect");
+}
+
 export function LayersPanel() {
   const doc = useStudio((state) => state.doc);
   const selectedId = useStudio((state) => state.selectedId);
   const select = useStudio((state) => state.select);
+  const [menu, setMenu] = useState<Menu | null>(null);
   if (!doc) return null;
   const rows = [...doc.layers].reverse();
+  const openMenu = (id: string, x: number, y: number) => {
+    select(id);
+    setMenu({ id, x, y });
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -42,35 +66,112 @@ export function LayersPanel() {
         ) : (
           rows.map((layer) => (
             <div key={layer.id}>
-              <LayerRow layer={layer} selected={layer.id === selectedId} />
+              <LayerRow layer={layer} selected={layer.id === selectedId} onMenu={openMenu} />
               {layer.type === "group" && layer.children.length > 0 ? (
                 <div className="mb-1 ml-4 border-l border-line pl-1">
                   {layer.children.map((child) => (
-                    <LayerRow key={child.id} layer={child} selected={child.id === selectedId} nested />
+                    <LayerRow key={child.id} layer={child} selected={child.id === selectedId} nested onMenu={openMenu} />
                   ))}
                 </div>
               ) : null}
             </div>
           ))
         )}
+        {rows.length > 0 ? (
+          <p className="px-2 pt-2 text-xs leading-relaxed text-faint">
+            {coarsePointer() ? "Tap the pencil to edit. Long-press a layer for more options." : "Right-click a layer for more options."}
+          </p>
+        ) : null}
       </div>
+      {menu ? (
+        // The menu positions itself inside this full-screen layer, next to the finger or cursor.
+        <div className="pointer-events-none fixed inset-0 z-40 [&>*]:pointer-events-auto">
+          <LayerMenu
+            layerId={menu.id}
+            anchor={{ x: menu.x, y: menu.y }}
+            bounds={{ w: window.innerWidth, h: window.innerHeight }}
+            onClose={() => setMenu(null)}
+          />
+        </div>
+      ) : null}
     </div>
   );
 }
 
-function LayerRow({ layer, selected, nested = false }: { layer: Layer; selected: boolean; nested?: boolean }) {
+function LayerRow({
+  layer,
+  selected,
+  nested = false,
+  onMenu,
+}: {
+  layer: Layer;
+  selected: boolean;
+  nested?: boolean;
+  onMenu: (id: string, x: number, y: number) => void;
+}) {
   const select = useStudio((state) => state.select);
   const reorder = useStudio((state) => state.reorder);
   const toggleHide = useStudio((state) => state.toggleHide);
   const toggleLock = useStudio((state) => state.toggleLock);
   const renameLayer = useStudio((state) => state.renameLayer);
   const scrub = useScrub();
+  const press = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
+  const longPressed = useRef(false);
+  const touch = coarsePointer();
   // Items inside a block are listed top-to-bottom in reading order, so "up" moves them earlier.
   const upDirection = nested ? -1 : 1;
+
+  function cancelPress() {
+    if (press.current) clearTimeout(press.current.timer);
+    press.current = null;
+  }
+
+  function onPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.pointerType === "mouse" || (event.target as HTMLElement).closest("button, input")) return;
+    longPressed.current = false;
+    const { clientX: x, clientY: y } = event;
+    cancelPress();
+    press.current = {
+      x,
+      y,
+      timer: setTimeout(() => {
+        press.current = null;
+        longPressed.current = true;
+        navigator.vibrate?.(12);
+        onMenu(layer.id, x, y);
+      }, LONG_PRESS_MS),
+    };
+  }
+
+  function onPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const start = press.current;
+    if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > MOVE_TOLERANCE) cancelPress();
+  }
+
   return (
     <div
-      onClick={() => select(layer.id)}
-      className={cx("mb-1 flex items-center gap-1 rounded-md px-1", selected ? "bg-elevated" : "hover:bg-surface")}
+      onClick={() => {
+        if (longPressed.current) {
+          longPressed.current = false;
+          return;
+        }
+        select(layer.id);
+      }}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={cancelPress}
+      onPointerCancel={cancelPress}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        // Android also fires contextmenu on long-press; the timer already opened the menu then.
+        if (longPressed.current) return;
+        cancelPress();
+        onMenu(layer.id, event.clientX, event.clientY);
+      }}
+      className={cx(
+        "mb-1 flex select-none items-center gap-1 rounded-md px-1 [-webkit-touch-callout:none]",
+        selected ? "bg-elevated" : "hover:bg-surface",
+      )}
     >
       <button
         type="button"
@@ -79,22 +180,39 @@ function LayerRow({ layer, selected, nested = false }: { layer: Layer; selected:
           event.stopPropagation();
           toggleHide(layer.id);
         }}
-        className="flex size-9 items-center justify-center text-faint hover:text-fg"
+        className="flex size-9 shrink-0 items-center justify-center text-faint hover:text-fg"
       >
         {layer.hidden ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
       </button>
       <Mark layer={layer} />
-      <input
-        value={layer.name}
-        aria-label="Layer name"
-        onFocus={() => select(layer.id)}
-        onChange={(event) => {
-          const name = event.target.value;
-          scrub.change(() => renameLayer(layer.id, name, false));
+      {touch ? (
+        <span className={cx("min-w-0 flex-1 truncate py-2.5 text-sm", layer.hidden ? "text-faint" : "text-fg")}>{layer.name}</span>
+      ) : (
+        <input
+          value={layer.name}
+          aria-label="Layer name"
+          onFocus={() => select(layer.id)}
+          onChange={(event) => {
+            const name = event.target.value;
+            scrub.change(() => renameLayer(layer.id, name, false));
+          }}
+          onBlur={() => scrub.end()}
+          className="h-9 min-w-0 flex-1 bg-transparent text-sm text-fg outline-none"
+        />
+      )}
+      <button
+        type="button"
+        aria-label={`Edit ${layer.name}`}
+        title="Edit"
+        onClick={(event) => {
+          event.stopPropagation();
+          editLayer(layer.id);
         }}
-        onBlur={() => scrub.end()}
-        className="h-9 min-w-0 flex-1 bg-transparent text-sm text-fg outline-none"
-      />
+        // On desktop the settings panel is always visible, so this is only for the phone sheet.
+        className="flex size-9 shrink-0 items-center justify-center rounded-md text-muted hover:text-fg lg:hidden"
+      >
+        <Pencil className="size-4" />
+      </button>
       <button
         type="button"
         aria-label={nested ? "Move up in block" : "Bring forward"}
@@ -102,7 +220,7 @@ function LayerRow({ layer, selected, nested = false }: { layer: Layer; selected:
           event.stopPropagation();
           reorder(layer.id, upDirection);
         }}
-        className="flex size-8 items-center justify-center text-faint hover:text-fg"
+        className="flex size-8 shrink-0 items-center justify-center text-faint hover:text-fg"
       >
         <ChevronUp className="size-4" />
       </button>
@@ -113,7 +231,7 @@ function LayerRow({ layer, selected, nested = false }: { layer: Layer; selected:
           event.stopPropagation();
           reorder(layer.id, upDirection === 1 ? -1 : 1);
         }}
-        className="flex size-8 items-center justify-center text-faint hover:text-fg"
+        className="flex size-8 shrink-0 items-center justify-center text-faint hover:text-fg"
       >
         <ChevronDown className="size-4" />
       </button>
@@ -125,7 +243,7 @@ function LayerRow({ layer, selected, nested = false }: { layer: Layer; selected:
           event.stopPropagation();
           toggleLock(layer.id);
         }}
-        className={layer.locked ? "flex size-8 items-center justify-center text-fg" : "flex size-8 items-center justify-center text-faint hover:text-fg"}
+        className={cx("flex size-8 shrink-0 items-center justify-center", layer.locked ? "text-fg" : "text-faint hover:text-fg")}
       >
         {layer.locked ? <Lock className="size-4" /> : <LockOpen className="size-4" />}
       </button>

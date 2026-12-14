@@ -1,7 +1,8 @@
 @import "tailwindcss";
 
+/* Fonts load on demand: src/studio/fonts.ts lists the same families and weights. */
 @font-face {
-  font-family: Satoshi;
+  font-family: "Satoshi";
   src: url("/fonts/Satoshi-Variable.woff2") format("woff2");
   font-weight: 300 900;
   font-style: normal;
@@ -9,7 +10,7 @@
 }
 
 @font-face {
-  font-family: Oddval;
+  font-family: "Oddval";
   src: url("/fonts/Oddval-SemiBold.woff2") format("woff2");
   font-weight: 600;
   font-style: normal;
@@ -17,7 +18,7 @@
 }
 
 @font-face {
-  font-family: IRANSans;
+  font-family: "IRANSans";
   src: url("/fonts/IRANSansXV.woff2") format("woff2");
   font-weight: 100 1000;
   font-style: normal;
@@ -25,7 +26,63 @@
 }
 
 @font-face {
-  font-family: Morabba;
+  font-family: "Yekan Bakh";
+  src: url("/fonts/YekanBakh-VF.woff2") format("woff2");
+  font-weight: 100 950;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Lahzeh";
+  src: url("/fonts/Lahzeh-VF.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Abar Low";
+  src: url("/fonts/AbarLow-VF.woff2") format("woff2");
+  font-weight: 400 1000;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Abar Mid";
+  src: url("/fonts/AbarMid-VF.woff2") format("woff2");
+  font-weight: 400 1000;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Abar High";
+  src: url("/fonts/AbarHigh-VF.woff2") format("woff2");
+  font-weight: 400 1000;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Morabba";
+  src: url("/fonts/Morabba-UltraLight.woff2") format("woff2");
+  font-weight: 200;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Morabba";
+  src: url("/fonts/Morabba-Light.woff2") format("woff2");
+  font-weight: 300;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Morabba";
   src: url("/fonts/Morabba-Regular.woff2") format("woff2");
   font-weight: 400;
   font-style: normal;
@@ -33,7 +90,7 @@
 }
 
 @font-face {
-  font-family: Morabba;
+  font-family: "Morabba";
   src: url("/fonts/Morabba-Medium.woff2") format("woff2");
   font-weight: 500;
   font-style: normal;
@@ -41,7 +98,7 @@
 }
 
 @font-face {
-  font-family: Morabba;
+  font-family: "Morabba";
   src: url("/fonts/Morabba-SemiBold.woff2") format("woff2");
   font-weight: 600;
   font-style: normal;
@@ -49,9 +106,33 @@
 }
 
 @font-face {
-  font-family: Morabba;
+  font-family: "Morabba";
   src: url("/fonts/Morabba-Bold.woff2") format("woff2");
   font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Morabba";
+  src: url("/fonts/Morabba-ExtraBold.woff2") format("woff2");
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Morabba";
+  src: url("/fonts/Morabba-Black.woff2") format("woff2");
+  font-weight: 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Morabba";
+  src: url("/fonts/Morabba-Heavy.woff2") format("woff2");
+  font-weight: 950;
   font-style: normal;
   font-display: swap;
 }

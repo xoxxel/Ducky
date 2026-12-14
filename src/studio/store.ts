@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { formatById } from "@/studio/formats";
-import { FONT_FAMILIES, fontOptionFor } from "@/studio/fonts";
+import { iconDataUrl } from "@/studio/images";
+import { clampWeight, loadFonts, onFontLoaded } from "@/studio/fonts";
 import {
   deleteDesignFile,
   parseDuckyFile,
@@ -11,7 +12,7 @@ import {
 } from "@/studio/device-files";
 import { idbAll, idbDelete, idbPut } from "@/studio/idb";
 import { isLight, uid } from "@/studio/palette";
-import { groupLayout, measure, renderThumb } from "@/studio/render";
+import { fontFaces, groupLayout, measure, renderThumb } from "@/studio/render";
 import { templateById } from "@/studio/templates";
 import type {
   AlignEdge,
@@ -34,7 +35,8 @@ export type Sheet = "none" | "layers" | "inspect";
 type StudioState = {
   booted: boolean;
   booting: boolean;
-  fontsReady: boolean;
+  /** Bumps whenever a font file finishes loading, so canvases redraw. */
+  fontsEpoch: number;
   projects: ProjectRecord[];
   folders: Folder[];
   /** Folder shown in the library; null = all designs. New designs go here. */
@@ -77,6 +79,10 @@ type StudioState = {
   addShape: (shape: ShapeKind) => void;
   addImage: (src: string) => void;
   addGroup: () => void;
+  /** Adds a line icon from the icon library. */
+  addIcon: (name: string, inner: string) => void;
+  /** Adds a copy of a saved/preset layer, rescaled from a design whose min side was `unit`. */
+  insertLayer: (layer: Layer, unit: number) => void;
   wrapInGroup: (id: string, name?: string) => void;
   moveToGroup: (layerId: string, groupId: string) => void;
   ungroup: (id: string) => void;
@@ -163,12 +169,29 @@ function scaleChild(layer: ChildLayer, factor: number) {
     layer.maxWidth *= factor;
     layer.padX *= factor;
     layer.padY *= factor;
+    layer.radius *= factor;
   } else if (layer.type === "shape") {
     layer.width *= factor;
     layer.height *= factor;
+    layer.radius *= factor;
+    layer.strokeWidth *= factor;
   } else {
     layer.width *= factor;
+    layer.radius *= factor;
   }
+}
+
+/** Resizes a whole layer (and a block's contents) by `factor`. */
+export function scaleLayer(layer: Layer, factor: number) {
+  if (layer.type === "group") {
+    layer.gap *= factor;
+    layer.padding *= factor;
+    layer.radius *= factor;
+    if (layer.strokeWidth) layer.strokeWidth *= factor;
+    for (const child of layer.children) scaleChild(child, factor);
+    return;
+  }
+  scaleChild(layer, factor);
 }
 
 function strip(record: ProjectRecord): DesignDoc {
@@ -285,16 +308,6 @@ function mergeFolders(a: Folder[], b: Folder[]): Folder[] {
   return [...map.values()].sort((x, y) => x.createdAt - y.createdAt);
 }
 
-async function loadFonts() {
-  if (typeof document === "undefined" || !document.fonts) return;
-  await Promise.all(
-    FONT_FAMILIES.flatMap(({ name, weights }) =>
-      weights.map((weight) => document.fonts.load(`${weight} 48px "${name}"`)),
-    ),
-  );
-  await document.fonts.ready;
-}
-
 export const useStudio = create<StudioState>((set, get) => {
   function scheduleSave() {
     if (saveTimer) clearTimeout(saveTimer);
@@ -305,7 +318,7 @@ export const useStudio = create<StudioState>((set, get) => {
 
   async function persist(doc: DesignDoc) {
     try {
-      await loadFonts();
+      await loadFonts(fontFaces(doc));
     } catch {
       /* thumbs still render with fallback metrics */
     }
@@ -366,7 +379,7 @@ export const useStudio = create<StudioState>((set, get) => {
   return {
     booted: false,
     booting: false,
-    fontsReady: false,
+    fontsEpoch: 0,
     projects: [],
     folders: [],
     folderId: null,
@@ -383,7 +396,7 @@ export const useStudio = create<StudioState>((set, get) => {
     boot: async () => {
       if (get().booted || get().booting) return;
       set({ booting: true });
-      void loadFonts().then(() => set({ fontsReady: true }));
+      onFontLoaded(() => set((state) => ({ fontsEpoch: state.fontsEpoch + 1 })));
       let rows: ProjectRecord[] = [];
       try {
         rows = await idbAll();
@@ -751,6 +764,40 @@ export const useStudio = create<StudioState>((set, get) => {
       set({ selectedId: group.id, editing: false, sheet: "inspect" });
     },
 
+    addIcon: (name, inner) => {
+      const doc = get().doc;
+      if (!doc) return;
+      const label = name.replace(/-/g, " ").replace(/\b\w/, (c) => c.toUpperCase());
+      const layer: ImageLayer = {
+        ...makeImage(doc, iconDataUrl(inner), 0.18),
+        name: nextName(doc, label),
+        tint: ink(doc),
+        strokeWidth: 2,
+        icon: name,
+      };
+      commit((draft) => {
+        draft.layers.push(layer);
+      }, true);
+      set({ selectedId: layer.id, editing: false, sheet: "none" });
+    },
+
+    insertLayer: (source, unit) => {
+      const doc = get().doc;
+      if (!doc) return;
+      const layer = reId(source);
+      const factor = Math.min(doc.width, doc.height) / Math.max(1, unit);
+      if (Math.abs(factor - 1) > 0.001) scaleLayer(layer, factor);
+      layer.x = doc.width / 2;
+      layer.y = doc.height / 2;
+      layer.locked = false;
+      layer.hidden = false;
+      layer.name = nextName(doc, layer.name);
+      commit((draft) => {
+        draft.layers.push(layer);
+      }, true);
+      set({ selectedId: layer.id, editing: false, sheet: "none" });
+    },
+
     wrapInGroup: (id, name) => {
       const doc = get().doc;
       const found = findLayer(doc, id);
@@ -1065,10 +1112,7 @@ export function setFontFamily(id: string, font: FontName) {
   patchLayer(id, (layer) => {
     if (layer.type !== "text") return;
     layer.font = font;
-    const option = fontOptionFor(font);
-    if (!option.weights.some((weight) => weight === layer.weight)) {
-      layer.weight = option.defaultWeight;
-    }
+    layer.weight = clampWeight(font, layer.weight);
   }, false);
   useStudio.getState().endGesture();
 }

@@ -10,6 +10,7 @@ import {
   Group,
   ImagePlus,
   Layers,
+  LibraryBig,
   LogOut,
   Minus,
   Pencil,
@@ -26,6 +27,7 @@ import { ColorSamplerProvider } from "@/components/studio/color-sampler";
 import { ImageRequestContext, type ImageTarget } from "@/components/studio/image-request";
 import { Inspector } from "@/components/studio/inspector";
 import { LayersPanel } from "@/components/studio/layers-panel";
+import { LibraryPanel, type LibraryTab } from "@/components/studio/library-panel";
 import { Stage } from "@/components/studio/stage";
 import { downloadBlob, exportPng, fileName } from "@/studio/export";
 import { readImageFile } from "@/studio/images";
@@ -42,6 +44,7 @@ export function EditorView() {
   const targetRef = useRef<ImageTarget>("layer");
   const [exportOpen, setExportOpen] = useState(false);
   const [elementsOpen, setElementsOpen] = useState(false);
+  const [libraryTab, setLibraryTab] = useState<LibraryTab | null>(null);
   const [busy, setBusy] = useState(false);
   const [sheetHeight, setSheetHeight] = useState(55);
   const sheetDrag = useRef<{ pointerId: number; startY: number; startHeight: number; moved: boolean } | null>(null);
@@ -330,6 +333,21 @@ export function EditorView() {
                 <Group className="size-4" />
               </ToolButton>
             </div>
+            <div className="border-b border-line p-2">
+              <button
+                type="button"
+                aria-pressed={libraryTab !== null}
+                onClick={() => setLibraryTab((tab) => (tab ? null : "icons"))}
+                className={cx(
+                  "flex h-11 w-full items-center gap-2.5 rounded-md px-3 text-sm transition-colors",
+                  libraryTab ? "bg-elevated text-fg" : "text-muted hover:bg-elevated hover:text-fg",
+                )}
+              >
+                <LibraryBig className="size-4" aria-hidden="true" />
+                <span className="flex-1 text-left">Library</span>
+                <span className="text-xs text-faint">Icons · Blocks</span>
+              </button>
+            </div>
             <LayersPanel />
           </aside>
           <Stage />
@@ -456,7 +474,7 @@ export function EditorView() {
                     </ActionButton>
                   </div>
                 ) : null}
-                <div className="grid grid-cols-5">
+                <div className="grid grid-cols-6">
                   <TabButton label="Text" onClick={() => useStudio.getState().addText()}>
                     <Type className="size-5" />
                   </TabButton>
@@ -465,6 +483,12 @@ export function EditorView() {
                   </TabButton>
                   <TabButton label="Elements" pressed={elementsOpen} onClick={() => setElementsOpen((open) => !open)}>
                     <Shapes className="size-5" />
+                  </TabButton>
+                  <TabButton label="Library" pressed={libraryTab !== null} onClick={() => {
+                    setElementsOpen(false);
+                    setLibraryTab("icons");
+                  }}>
+                    <LibraryBig className="size-5" />
                   </TabButton>
                   <TabButton label="Layers" onClick={() => openSheet("layers")}>
                     <Layers className="size-5" />
@@ -477,6 +501,7 @@ export function EditorView() {
             </>
           )}
         </div>
+        {libraryTab ? <LibraryPanel tab={libraryTab} onTab={setLibraryTab} onClose={() => setLibraryTab(null)} /> : null}
         <input
           ref={fileRef}
           type="file"

@@ -1,4 +1,5 @@
 import { toLocal } from "@/studio/geometry";
+import { fontShorthand, requestFont } from "@/studio/fonts";
 import { getImage, tintSvgSource } from "@/studio/images";
 import type { ChildLayer, DesignDoc, GroupLayer, Layer, Point, ShapeLayer, Size, TextLayer } from "@/studio/types";
 
@@ -21,7 +22,8 @@ function context(): CanvasRenderingContext2D | null {
 }
 
 function setFont(ctx: CanvasRenderingContext2D, layer: TextLayer) {
-  ctx.font = `${layer.weight} ${layer.size}px ${layer.font}, IRANSans, sans-serif`;
+  requestFont(layer.font, layer.weight);
+  ctx.font = fontShorthand(layer.font, layer.weight, layer.size);
   ctx.letterSpacing = `${layer.letterSpacing}px`;
 }
 
@@ -181,6 +183,12 @@ function paintShape(ctx: CanvasRenderingContext2D, layer: ShapeLayer) {
   }
 }
 
+/** Direction of a line from its first strong character, so Persian punctuation lands on the right side. */
+function lineDirection(line: string): CanvasDirection {
+  const strong = line.match(/[A-Za-z\u00C0-\u024F\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/);
+  return strong && /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(strong[0]) ? "rtl" : "ltr";
+}
+
 function paintText(ctx: CanvasRenderingContext2D, layer: TextLayer, hideGlyphs: boolean) {
   setFont(ctx, layer);
   const lines = textLines(ctx, layer);
@@ -200,6 +208,7 @@ function paintText(ctx: CanvasRenderingContext2D, layer: TextLayer, hideGlyphs: 
   const innerH = lines.length * layer.size * layer.lineHeight;
   const anchor = layer.align === "left" ? -size.w / 2 + layer.padX : layer.align === "right" ? size.w / 2 - layer.padX : 0;
   lines.forEach((line, index) => {
+    ctx.direction = lineDirection(line);
     const y = -innerH / 2 + (index + 0.5) * layer.size * layer.lineHeight;
     if (layer.strokeWidth > 0) {
       ctx.lineWidth = layer.strokeWidth * 2;
@@ -214,7 +223,7 @@ function paintText(ctx: CanvasRenderingContext2D, layer: TextLayer, hideGlyphs: 
 
 function paintImage(ctx: CanvasRenderingContext2D, layer: Extract<Layer, { type: "image" }>) {
   const size = measure(layer);
-  const image = getImage(tintSvgSource(layer.src, layer.tint ?? "#202124"));
+  const image = getImage(tintSvgSource(layer.src, layer.tint ?? "#202124", layer.strokeWidth));
   if (layer.shadow) setShadow(ctx);
   ctx.save();
   if (layer.radius > 0) {
@@ -302,4 +311,15 @@ export function renderThumb(doc: DesignDoc, maxWidth = 360): string {
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   renderDocument(ctx, doc);
   return canvas.toDataURL("image/jpeg", 0.74);
+}
+
+/** Every font face a design uses (so it can be loaded before export or thumbnails). */
+export function fontFaces(doc: DesignDoc): { font: string; weight: number }[] {
+  const faces: { font: string; weight: number }[] = [];
+  const visit = (layer: Layer) => {
+    if (layer.type === "text") faces.push({ font: layer.font, weight: layer.weight });
+    else if (layer.type === "group") layer.children.forEach(visit);
+  };
+  doc.layers.forEach(visit);
+  return faces;
 }

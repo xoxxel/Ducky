@@ -7,20 +7,23 @@ import {
   Copy,
   Group,
   Image as ImageIcon,
+  LibraryBig,
   LogOut,
   Palette,
   Pencil,
   Plus,
   Square,
+  TextCursorInput,
   Trash2,
   Type,
   Ungroup,
 } from "lucide-react";
 import { cx } from "@/components/studio/controls";
+import { useLibrary } from "@/studio/library";
 import { findLayer, useStudio } from "@/studio/store";
 import type { GroupLayer, Layer } from "@/studio/types";
 
-type View = "main" | "blocks" | "new" | "rename";
+type View = "main" | "blocks" | "new" | "rename" | "save";
 
 const MENU_WIDTH = 248;
 
@@ -64,7 +67,9 @@ export function LayerMenu({
   const left = Math.min(Math.max(8, anchor.x - MENU_WIDTH / 2), Math.max(8, bounds.w - MENU_WIDTH - 8));
   const below = anchor.y + 16;
   const above = anchor.y - 16 - height;
-  const top = below + height <= bounds.h - 8 || above < 8 ? Math.min(below, Math.max(8, bounds.h - height - 8)) : above;
+  const preferred = below + height <= bounds.h - 8 || above < 8 ? Math.min(below, Math.max(8, bounds.h - height - 8)) : above;
+  // Never let the menu run past the bottom edge (e.g. when opened from a row near the bottom of a list).
+  const top = Math.max(8, Math.min(preferred, bounds.h - height - 8));
 
   function run(action: () => void) {
     action();
@@ -138,6 +143,7 @@ export function LayerMenu({
                 />
                 {parent ? <MenuItem icon={<LogOut className="size-4" />} label="Take out of block" onClick={() => run(() => store().moveOutOfGroup(layer.id))} /> : null}
                 <MenuItem icon={<Pencil className="size-4" />} label="Edit" onClick={() => editInPanel(layer.id)} />
+                <MenuItem icon={<TextCursorInput className="size-4" />} label="Rename" onClick={() => setView("rename")} />
               </>
             )}
             <MenuItem icon={<Copy className="size-4" />} label="Duplicate" onClick={() => run(() => {
@@ -151,6 +157,7 @@ export function LayerMenu({
                 if (moved) draft.layers.push(moved);
               });
             })} />}
+            <MenuItem icon={<LibraryBig className="size-4" />} label="Save to library" onClick={() => setView("save")} />
             <div className="my-1 h-px bg-line" />
             <MenuItem icon={<Trash2 className="size-4" />} label="Delete" danger onClick={() => run(() => {
               store().select(layer.id);
@@ -189,9 +196,20 @@ export function LayerMenu({
           />
         ) : null}
 
+        {view === "save" ? (
+          <NameForm
+            title="Save to library"
+            initial={layer.name}
+            submitLabel="Save component"
+            hint="Saved components can be added to any design from Library → My components."
+            onBack={() => setView("main")}
+            onSubmit={(name) => run(() => void useLibrary.getState().saveLayer(layer.id, name))}
+          />
+        ) : null}
+
         {view === "rename" ? (
           <NameForm
-            title="Rename block"
+            title={layer.type === "group" ? "Rename block" : "Rename"}
             initial={layer.name}
             submitLabel="Save"
             onBack={() => setView("main")}
@@ -282,7 +300,7 @@ function NameForm({
         autoFocus
         value={name}
         maxLength={48}
-        aria-label="Block name"
+        aria-label={title}
         onFocus={(event) => event.currentTarget.select()}
         onChange={(event) => setName(event.target.value)}
         className="h-11 rounded-lg bg-bg px-3 text-sm text-fg ring-1 ring-inset ring-line focus-visible:ring-accent"

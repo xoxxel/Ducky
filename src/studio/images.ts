@@ -39,8 +39,21 @@ export function whenDecoded(src: string): Promise<void> {
   });
 }
 
-export function tintSvgSource(src: string, color?: string): string {
+const styled = new Map<string, string>();
+
+/** Recolors (and optionally re-strokes) an SVG data URL; results are memoized. */
+export function tintSvgSource(src: string, color?: string, strokeWidth?: number): string {
   if (!color || !/^#[\da-f]{6}$/i.test(color) || !/^data:image\/svg\+xml[;,]/i.test(src)) return src;
+  const memoKey = `${color}|${strokeWidth ?? ""}|${src}`;
+  const memo = styled.get(memoKey);
+  if (memo) return memo;
+  const result = styleSvg(src, color, strokeWidth);
+  if (styled.size > 300) styled.clear();
+  styled.set(memoKey, result);
+  return result;
+}
+
+function styleSvg(src: string, color: string, strokeWidth?: number): string {
   const comma = src.indexOf(",");
   if (comma < 0) return src;
   const metadata = src.slice(0, comma);
@@ -72,6 +85,9 @@ export function tintSvgSource(src: string, color?: string): string {
     if (name.toLowerCase() === "svg") {
       rootFound = true;
       if (!/\bfill\s*=/i.test(nextAttributes)) nextAttributes += ` fill="${color}"`;
+      if (strokeWidth !== undefined && Number.isFinite(strokeWidth)) {
+        nextAttributes = nextAttributes.replace(/\sstroke-width\s*=\s*(["']).*?\1/i, "") + ` stroke-width="${strokeWidth}"`;
+      }
     }
     nextAttributes = nextAttributes.replace(/\bstyle\s*=\s*(["'])(.*?)\1/i, (_match, quote: string, style: string) => {
       const nextStyle = style.replace(/(fill|stroke)\s*:\s*([^;!]+)(\s*!important)?/gi, (_declaration, property: string, existing: string, important = "") =>
@@ -121,4 +137,10 @@ export function readImageFile(file: File, maxEdge = 1800): Promise<string> {
     };
     reader.readAsDataURL(file);
   });
+}
+
+/** Wraps a 24×24 line icon (inner markup) in a standalone SVG data URL. */
+export function iconDataUrl(inner: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" color="#202124">${inner.replaceAll("currentColor", "#202124")}</svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }

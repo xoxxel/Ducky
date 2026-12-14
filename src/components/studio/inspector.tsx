@@ -39,9 +39,10 @@ import {
 import { ColorField, FieldLabel, IconButton, NumberField, Segmented, SliderField, cx, useScrub } from "@/components/studio/controls";
 import { useImageRequest } from "@/components/studio/image-request";
 import { FORMATS } from "@/studio/formats";
-import { FONT_FAMILIES, fontOptionFor } from "@/studio/fonts";
+import { FontPicker, WeightPicker } from "@/components/studio/font-picker";
+import { fontStack } from "@/studio/fonts";
 import { degreesToRadians, normalizeDegrees } from "@/studio/geometry";
-import { findLayer, patchLayer, setFontFamily, useStudio } from "@/studio/store";
+import { findLayer, patchLayer, useStudio } from "@/studio/store";
 import type { Align, GroupAlign, GroupLayer, Layer, ShapeKind } from "@/studio/types";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -262,8 +263,6 @@ function TextInspector({ layer, docWidth, docHeight }: { layer: Extract<Layer, {
     el.select();
   }, [layer.id]);
 
-  const fontOption = fontOptionFor(layer.font);
-
   return (
     <>
       <Section title="Type">
@@ -281,89 +280,10 @@ function TextInspector({ layer, docWidth, docHeight }: { layer: Extract<Layer, {
           }}
           onBlur={() => scrub.end()}
           className="min-h-20 w-full resize-none rounded-md bg-bg px-3 py-2 text-sm leading-relaxed text-fg ring-1 ring-inset ring-line focus-visible:ring-accent"
-          style={{ fontFamily: `${layer.font}, IRANSans, sans-serif`, fontWeight: layer.weight }}
+          style={{ fontFamily: fontStack(layer.font), fontWeight: layer.weight }}
         />
-        <Select.Root
-          value={layer.font}
-          onValueChange={(value) => {
-            const selected = FONT_FAMILIES.find((font) => font.name === value);
-            if (selected) setFontFamily(layer.id, selected.name);
-          }}
-        >
-          <Select.Trigger
-            aria-label="Font family"
-            className="flex min-h-12 w-full items-center justify-between gap-3 rounded-md bg-bg px-3 text-left text-sm text-fg shadow-ring transition-colors hover:bg-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-          >
-            <span className="min-w-0 flex-1" style={{ fontFamily: layer.font }}>
-              <Select.Value />
-            </span>
-            <Select.Icon className="shrink-0 text-muted">
-              <ChevronDown className="size-4" aria-hidden="true" />
-            </Select.Icon>
-          </Select.Trigger>
-          <Select.Portal>
-            <Select.Content
-              position="popper"
-              side="bottom"
-              sideOffset={6}
-              align="start"
-              className="z-50 max-h-[min(22rem,var(--radix-select-content-available-height))] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-lg bg-surface text-fg shadow-pop data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
-            >
-              <Select.Viewport className="p-1">
-                {FONT_FAMILIES.map((font) => (
-                  <Select.Item
-                    key={font.name}
-                    value={font.name}
-                    aria-label={`${font.name}, ${font.script}, ${font.style}`}
-                    className="flex min-h-16 cursor-pointer items-center justify-between gap-3 rounded-md px-3 py-2 text-sm outline-none transition-colors focus:bg-elevated data-[highlighted]:bg-elevated"
-                  >
-                    <span className="min-w-0 flex-1">
-                      <Select.ItemText>
-                        <span style={{ fontFamily: font.name }}>{font.name}</span>
-                      </Select.ItemText>
-                      <span
-                        aria-hidden="true"
-                        dir={font.script === "Persian" ? "rtl" : undefined}
-                        className="mt-1 block truncate text-xs text-muted"
-                        style={{ fontFamily: font.name }}
-                      >
-                        {font.sample}
-                      </span>
-                    </span>
-                    <span className="shrink-0 text-xs text-faint">
-                      {font.script} · {font.style}
-                    </span>
-                    <Select.ItemIndicator className="shrink-0 text-accent">
-                      <Check className="size-4" aria-hidden="true" />
-                    </Select.ItemIndicator>
-                  </Select.Item>
-                ))}
-              </Select.Viewport>
-            </Select.Content>
-          </Select.Portal>
-        </Select.Root>
-        {fontOption.weights.length > 1 ? (
-          <div role="group" aria-label="Font weight" className="flex flex-wrap gap-1">
-            {fontOption.weights.map((weight) => (
-              <button
-                key={weight}
-                type="button"
-                aria-pressed={layer.weight === weight}
-                onClick={() => patchLayer(layer.id, (item) => {
-                  if (item.type === "text") item.weight = weight;
-                }, true)}
-                className={cx(
-                  "h-8 min-w-10 rounded-md px-2 text-xs tabular-nums ring-1 ring-inset ring-line",
-                  layer.weight === weight ? "bg-elevated text-fg" : "text-muted",
-                )}
-              >
-                {weight}
-              </button>
-            ))}
-          </div>
-        ) : (
-          <p className="text-xs text-faint">This font uses weight {fontOption.defaultWeight}.</p>
-        )}
+        <FontPicker layer={layer} />
+        <WeightPicker layer={layer} />
         <SliderField label="Size" min={8} max={320} value={layer.size} onChange={(size) => live(layer.id, (item) => {
           if (item.type === "text") item.size = size;
         })} />
@@ -538,7 +458,7 @@ function ImageInspector({ layer }: { layer: Extract<Layer, { type: "image" }> })
         onClick={() => requestImage("replace")}
         className="h-10 rounded-md bg-fg text-sm font-medium text-bg hover:opacity-90"
       >
-        Replace image
+        {layer.icon ? "Replace with an image" : "Replace image"}
       </button>
       {/^data:image\/svg\+xml[;,]/i.test(layer.src) ? (
         <ColorField label="SVG color" value={layer.tint ?? "#202124"} onChange={(tint) => {
@@ -547,6 +467,11 @@ function ImageInspector({ layer }: { layer: Extract<Layer, { type: "image" }> })
             if (item.type === "image") item.tint = tint;
           });
         }} />
+      ) : null}
+      {layer.strokeWidth !== undefined ? (
+        <SliderField label="Line width" min={0.5} max={4} step={0.25} value={layer.strokeWidth} format={(value) => value.toFixed(2)} onChange={(strokeWidth) => live(layer.id, (item) => {
+          if (item.type === "image") item.strokeWidth = Math.round(strokeWidth * 4) / 4;
+        })} />
       ) : null}
       <SliderField label="Width" min={24} max={2400} value={layer.width} onChange={(width) => live(layer.id, (item) => {
         if (item.type === "image") item.width = width;
