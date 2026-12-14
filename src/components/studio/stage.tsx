@@ -701,7 +701,7 @@ export function Stage() {
   return (
     <div
       ref={hostRef}
-      className="relative min-h-0 min-w-0 flex-1 touch-none bg-stage"
+      className="relative min-h-0 min-w-0 flex-1 touch-none select-none bg-stage [-webkit-touch-callout:none]"
       onDragOver={(event) => {
         if ([...event.dataTransfer.items].some((item) => item.type.startsWith("image/"))) event.preventDefault();
       }}
