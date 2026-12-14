@@ -41,6 +41,7 @@ export function LayerMenu({
   const [view, setView] = useState<View>("main");
   const panelRef = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(0);
+  const openedAt = useRef(Date.now());
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -91,15 +92,27 @@ export function LayerMenu({
 
   return (
     <>
-      <button type="button" aria-label="Close menu" className="fixed inset-0 z-30 cursor-default" onClick={onClose} onContextMenu={(event) => {
-        event.preventDefault();
-        onClose();
-      }} />
+      {/*
+        The menu opens while the finger is still down. Android then fires its own long-press
+        `contextmenu` (and sometimes a click on release) at whatever is under the finger — this
+        backdrop. So the backdrop only closes on a *new* press, never on those follow-up events.
+      */}
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 z-30 touch-none"
+        onPointerDown={(event) => {
+          if (Date.now() - openedAt.current < 250) return;
+          event.preventDefault();
+          onClose();
+        }}
+        onContextMenu={(event) => event.preventDefault()}
+      />
       <div
         ref={panelRef}
         role="menu"
         aria-label={`${layer.name} options`}
-        className="absolute z-40 overflow-hidden rounded-xl bg-surface p-1 shadow-pop"
+        onContextMenu={(event) => event.preventDefault()}
+        className="absolute z-40 select-none overflow-hidden rounded-xl bg-surface p-1 shadow-pop [-webkit-touch-callout:none]"
         style={{ left, top, width: MENU_WIDTH }}
       >
         {view === "main" ? (
