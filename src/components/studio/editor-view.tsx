@@ -2,18 +2,22 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, 
 import {
   ChevronLeft,
   Circle,
+  Copy,
   Download,
   GripHorizontal,
   ImagePlus,
   Layers,
   Minus,
+  MoreHorizontal,
   Redo2,
   Square,
+  Trash2,
   Type,
   Undo2,
 } from "lucide-react";
 import { IconButton, cx, useScrub } from "@/components/studio/controls";
 import { ColorSamplerProvider } from "@/components/studio/color-sampler";
+import { ComponentLibrary } from "@/components/studio/component-library";
 import { ImageRequestContext, type ImageTarget } from "@/components/studio/image-request";
 import { Inspector } from "@/components/studio/inspector";
 import { LayersPanel } from "@/components/studio/layers-panel";
@@ -32,7 +36,8 @@ export function EditorView() {
   const fileRef = useRef<HTMLInputElement>(null);
   const targetRef = useRef<ImageTarget>("layer");
   const [exportOpen, setExportOpen] = useState(false);
-  const [shapesOpen, setShapesOpen] = useState(false);
+  const [quickActionsOpen, setQuickActionsOpen] = useState(false);
+  const [componentsOpen, setComponentsOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sheetHeight, setSheetHeight] = useState(55);
   const sheetDrag = useRef<{ pointerId: number; startY: number; startHeight: number; moved: boolean } | null>(null);
@@ -114,7 +119,8 @@ export function EditorView() {
         useStudio.getState().select(null);
         useStudio.getState().setSheet("none");
         setExportOpen(false);
-        setShapesOpen(false);
+        setQuickActionsOpen(false);
+        setComponentsOpen(false);
         return;
       }
       if ((event.key === "[" || event.key === "]") && useStudio.getState().selectedId) {
@@ -201,12 +207,24 @@ export function EditorView() {
   }
 
   function addShape(shape: ShapeKind) {
-    setShapesOpen(false);
+    setQuickActionsOpen(false);
     useStudio.getState().addShape(shape);
   }
 
+  function addComponent(src: string, color: string) {
+    useStudio.getState().addImage(src);
+    const id = useStudio.getState().selectedId;
+    if (id) {
+      useStudio.getState().patchDoc((draft) => {
+        const inserted = draft.layers.find((item) => item.id === id);
+        if (inserted?.type === "image") inserted.tint = color;
+      }, false);
+    }
+    setComponentsOpen(false);
+  }
+
   function openSheet(next: Sheet) {
-    setShapesOpen(false);
+    setQuickActionsOpen(false);
     if (next === "inspect" && useStudio.getState().selectedId) {
       useStudio.getState().setSheet("inspect");
       return;
@@ -302,11 +320,11 @@ export function EditorView() {
           </aside>
         </div>
 
-        <div className="shrink-0 border-t border-line lg:hidden">
+        <div className="fixed bottom-0 right-0 z-40 flex flex-col items-end gap-3 p-4 pb-safe lg:hidden">
           {sheet !== "none" ? (
             <div
-              className={`flex flex-col bg-surface ${sheetDrag.current?.moved ? "" : "transition-[height] duration-200 ease-out motion-reduce:transition-none"}`}
-              style={{ height: `${sheetHeight}svh`, maxHeight: "calc(100svh - 18.75rem)" }}
+              className={`flex w-[min(100vw-2rem,28rem)] flex-col overflow-hidden rounded-t-xl bg-surface shadow-pop ${sheetDrag.current?.moved ? "" : "transition-[height] duration-200 ease-out motion-reduce:transition-none"}`}
+              style={{ height: `${sheetHeight}svh`, maxHeight: "calc(100svh - 10rem)" }}
             >
               <div className="flex shrink-0 items-center justify-between border-b border-line px-3">
                 <button
@@ -335,58 +353,46 @@ export function EditorView() {
                   <span className="sr-only">Drag up or down to resize. Use arrow keys, Home, or End.</span>
                 </button>
                 <span className="min-w-0 flex-1 truncate px-2 text-sm font-medium">{sheet === "layers" ? "Layers" : layer ? layer.name : "Canvas"}</span>
-                <button type="button" onClick={() => useStudio.getState().setSheet("none")} className="min-h-11 rounded-md px-2 text-sm text-muted hover:text-fg">
-                  Done
-                </button>
+                <button type="button" onClick={() => useStudio.getState().setSheet("none")} className="min-h-11 rounded-md px-2 text-sm text-muted hover:text-fg">Done</button>
               </div>
               <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{sheet === "layers" ? <LayersPanel /> : <Inspector />}</div>
             </div>
-          ) : (
+          ) : null}
+          {quickActionsOpen ? (
             <>
-              {layer ? (
-                <div className="flex items-center gap-1 border-b border-line px-2 py-1">
-                  <span className="min-w-0 flex-1 truncate px-1 text-xs text-muted">{layer.name}</span>
-                  <button type="button" onClick={() => openSheet("inspect")} className="h-10 rounded-md px-3 text-sm text-fg">
-                    Edit
-                  </button>
-                  <button type="button" onClick={() => useStudio.getState().duplicateSelected()} className="h-10 rounded-md px-2 text-sm text-muted">
-                    Copy
-                  </button>
-                  <button type="button" onClick={() => useStudio.getState().reorder(layer.id, 1)} className="h-10 rounded-md px-2 text-sm text-muted">
-                    Front
-                  </button>
-                  <button type="button" onClick={() => useStudio.getState().deleteSelected()} className="h-10 rounded-md px-2 text-sm text-danger">
-                    Delete
-                  </button>
-                </div>
-              ) : null}
-              <div className="relative grid grid-cols-5 pb-safe">
-                <TabButton label="Text" onClick={() => useStudio.getState().addText()}>
-                  <Type className="size-5" />
-                </TabButton>
-                <TabButton label="Image" onClick={() => requestImage("layer")}>
-                  <ImagePlus className="size-5" />
-                </TabButton>
-                <TabButton label="Shape" pressed={shapesOpen} onClick={() => setShapesOpen((open) => !open)}>
-                  <Square className="size-5" />
-                </TabButton>
-                <TabButton label="Layers" onClick={() => openSheet("layers")}>
-                  <Layers className="size-5" />
-                </TabButton>
-                <TabButton label="Canvas" onClick={() => openSheet("inspect")}>
-                  <Square className="size-5" />
-                </TabButton>
-                {shapesOpen ? (
-                  <div className="absolute bottom-full left-1/2 z-30 mb-2 w-44 -translate-x-1/2 rounded-md bg-surface p-1 shadow-pop">
-                    <ExportItem label="Rectangle" onClick={() => addShape("rect")} />
-                    <ExportItem label="Circle" onClick={() => addShape("ellipse")} />
-                    <ExportItem label="Line" onClick={() => addShape("line")} />
+              <button type="button" aria-label="Close quick actions" className="fixed inset-0 z-30 cursor-default" onClick={() => setQuickActionsOpen(false)} />
+              <div className="relative z-40 flex max-h-[68svh] w-[min(28rem,calc(100vw_-_2rem))] flex-col overflow-y-auto rounded-xl bg-surface p-2 shadow-pop">
+                {layer ? (
+                  <div className="mb-1 border-b border-line pb-2">
+                    <p className="truncate px-3 py-2 text-xs font-medium text-faint">{layer.name}</p>
+                    <QuickAction label="Edit selected" onClick={() => openSheet("inspect")}><Type className="size-4" /></QuickAction>
+                    <QuickAction label="Duplicate" onClick={() => { setQuickActionsOpen(false); useStudio.getState().duplicateSelected(); }}><Copy className="size-4" /></QuickAction>
+                    <QuickAction label="Bring to front" onClick={() => { setQuickActionsOpen(false); useStudio.getState().reorder(layer.id, 1); }}><Square className="size-4" /></QuickAction>
+                    <QuickAction label="Delete selected" danger onClick={() => { setQuickActionsOpen(false); useStudio.getState().deleteSelected(); }}><Trash2 className="size-4" /></QuickAction>
                   </div>
                 ) : null}
+                <QuickAction label="Add text" onClick={() => { setQuickActionsOpen(false); useStudio.getState().addText(); }}><Type className="size-4" /></QuickAction>
+                <QuickAction label="Add image" onClick={() => { setQuickActionsOpen(false); requestImage("layer"); }}><ImagePlus className="size-4" /></QuickAction>
+                <QuickAction label="Rectangle" onClick={() => addShape("rect")}><Square className="size-4" /></QuickAction>
+                <QuickAction label="Circle" onClick={() => addShape("ellipse")}><Circle className="size-4" /></QuickAction>
+                <QuickAction label="Line" onClick={() => addShape("line")}><Minus className="size-4" /></QuickAction>
+                <QuickAction label="Components" onClick={() => { setQuickActionsOpen(false); setComponentsOpen(true); }}><ImagePlus className="size-4" /></QuickAction>
+                <QuickAction label="Layers" onClick={() => openSheet("layers")}><Layers className="size-4" /></QuickAction>
+                <QuickAction label="Canvas" onClick={() => openSheet("inspect")}><Square className="size-4" /></QuickAction>
               </div>
             </>
-          )}
+          ) : null}
+          <button
+            type="button"
+            aria-label={quickActionsOpen ? "Close quick actions" : "Open quick actions"}
+            aria-expanded={quickActionsOpen}
+            onClick={() => setQuickActionsOpen((open) => !open)}
+            className="relative z-40 flex size-14 items-center justify-center rounded-full bg-fg text-bg shadow-pop transition-transform active:scale-95"
+          >
+            <MoreHorizontal className="size-6" aria-hidden="true" />
+          </button>
         </div>
+        {componentsOpen ? <ComponentLibrary onClose={() => setComponentsOpen(false)} onAdd={addComponent} /> : null}
         <input
           ref={fileRef}
           type="file"
@@ -415,25 +421,10 @@ function ToolButton({ label, onClick, children }: { label: string; onClick: () =
   );
 }
 
-function TabButton({
-  label,
-  onClick,
-  pressed,
-  children,
-}: {
-  label: string;
-  onClick: () => void;
-  pressed?: boolean;
-  children: ReactNode;
-}) {
+function QuickAction({ label, onClick, danger = false, children }: { label: string; onClick: () => void; danger?: boolean; children: ReactNode }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={pressed}
-      className={cx("flex h-16 flex-col items-center justify-center gap-1 text-xs", pressed ? "text-fg" : "text-muted")}
-    >
-      {children}
+    <button type="button" onClick={onClick} className={cx("flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-sm transition-colors hover:bg-elevated", danger ? "text-danger" : "text-fg")}>
+      <span className="flex size-5 items-center justify-center text-muted">{children}</span>
       {label}
     </button>
   );

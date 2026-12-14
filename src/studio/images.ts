@@ -58,12 +58,22 @@ export function tintSvgSource(src: string, color?: string): string {
     return src;
   }
 
+  const preservesPaint = (paint: string) => {
+    const normalized = paint.trim().toLowerCase().replace(/\s+/g, "");
+    return normalized === "none" || normalized.startsWith("url(") || normalized === "white" || normalized === "#fff" || normalized === "#ffffff" || /^rgba?\(255,255,255(?:,[^)]+)?\)$/.test(normalized);
+  };
+  const recolorDeclarations = (style: string) => style.replace(
+    /(fill|stroke)\s*:\s*([^;{}!]+)(\s*!important)?/gi,
+    (_declaration, property: string, existing: string, important = "") =>
+      preservesPaint(existing) ? `${property}: ${existing.trim()}${important}` : `${property}: ${color}${important}`,
+  );
   const recolorAttribute = (attribute: string) => attribute.replace(
     /\b(fill|stroke)\s*=\s*(["'])(.*?)\2/gi,
     (match, property: string, quote: string, existing: string) =>
-      existing.trim().toLowerCase() === "none" || existing.trim().startsWith("url(")
-        ? match
-        : `${property}=${quote}${color}${quote}`,
+      preservesPaint(existing) ? match : `${property}=${quote}${color}${quote}`,
+  );
+  svg = svg.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style\s*>)/gi, (_match, opening: string, style: string, closing: string) =>
+    `${opening}${recolorDeclarations(style)}${closing}`,
   );
   let rootFound = false;
   svg = svg.replace(/<([a-z][\w:-]*)(\s[^<>]*?)?>/gi, (tag, name: string, attributes = "") => {
@@ -73,14 +83,9 @@ export function tintSvgSource(src: string, color?: string): string {
       rootFound = true;
       if (!/\bfill\s*=/i.test(nextAttributes)) nextAttributes += ` fill="${color}"`;
     }
-    nextAttributes = nextAttributes.replace(/\bstyle\s*=\s*(["'])(.*?)\1/i, (_match, quote: string, style: string) => {
-      const nextStyle = style.replace(/(fill|stroke)\s*:\s*([^;!]+)(\s*!important)?/gi, (_declaration, property: string, existing: string, important = "") =>
-        existing.trim().toLowerCase() === "none" || existing.trim().startsWith("url(")
-          ? `${property}: ${existing}${important}`
-          : `${property}: ${color}${important}`,
-      );
-      return `style=${quote}${nextStyle}${quote}`;
-    });
+    nextAttributes = nextAttributes.replace(/\bstyle\s*=\s*(["'])(.*?)\1/i, (_match, quote: string, style: string) =>
+      `style=${quote}${recolorDeclarations(style)}${quote}`,
+    );
     return `<${name}${nextAttributes}>`;
   });
   if (!rootFound) return src;
