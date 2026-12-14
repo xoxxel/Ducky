@@ -346,6 +346,10 @@ export function Segmented<T extends string>({
   );
 }
 
+/**
+ * Compact color control: one row (swatch · hex · eyedropper). Tapping the swatch opens a small
+ * picker under it — saturation/brightness area, a thin hue bar, hex and recent colors.
+ */
 export function ColorField({
   label,
   value,
@@ -359,12 +363,19 @@ export function ColorField({
 }) {
   const scrub = useScrub();
   const sampler = useColorSampler();
-  const shown = value && value !== "none" ? value : "#8eb4ff";
+  const none = !value || value === "none";
+  const shown = !none ? value : "#8eb4ff";
   const [draft, setDraft] = useState(value ?? "");
   const [open, setOpen] = useState(false);
   const [hsv, setHsv] = useState(() => hexToHsv(shown));
+  const lastHex = useRef(shown);
   useEffect(() => setDraft(value ?? ""), [value]);
-  useEffect(() => setHsv(hexToHsv(shown)), [shown]);
+  useEffect(() => {
+    // Keep the hue we're on when the color comes back as our own edit (grays lose their hue in hex).
+    if (shown === lastHex.current) return;
+    lastHex.current = shown;
+    setHsv(hexToHsv(shown));
+  }, [shown]);
 
   function commit(next: string | null) {
     scrub.end();
@@ -373,20 +384,25 @@ export function ColorField({
     onChange(next);
     store.endGesture();
     setDraft(next ?? "");
-    if (next) setHsv(hexToHsv(next));
+    if (next) {
+      lastHex.current = next;
+      setHsv(hexToHsv(next));
+    }
   }
 
   function applyHsv(next: Hsv) {
     setHsv(next);
     const hex = hsvToHex(next);
+    lastHex.current = hex;
     setDraft(hex);
     scrub.change(() => onChange(hex));
   }
 
   function onHexChange(next: string) {
     setDraft(next);
-    const normalized = normalizeHex(next);
+    const normalized = normalizeHex(next.startsWith("#") ? next : `#${next}`);
     if (!normalized) return;
+    lastHex.current = normalized;
     setHsv(hexToHsv(normalized));
     scrub.change(() => onChange(normalized));
   }
@@ -398,65 +414,54 @@ export function ColorField({
     applyHsv({ ...hsv, saturation, brightness });
   }
 
-  function pickSample(color: string) {
-    commit(color);
-  }
-
-  const quickColors = ["#f3f3f5", "#16171b", "#8eb4ff", "#f0674f", "#f2c14e", "#36b89a"];
+  const quickColors = ["#ffffff", "#16171b", "#8eb4ff", "#f0674f", "#f2c14e", "#36b89a", "#d7b07a", "#7d9a78"];
+  const swatches = [...sampler.recentColors, ...quickColors.filter((color) => !sampler.recentColors.includes(color))].slice(0, 10);
 
   return (
-    <div className="relative flex flex-col gap-2">
-      <div className="flex items-center justify-between">
-        <span className="text-xs text-muted">{label}</span>
-        {allowNone ? (
-          <button type="button" onClick={() => commit(null)} className={cx("min-h-8 rounded px-2 text-xs", value ? "text-faint hover:text-fg" : "text-fg")}>
-            None
-          </button>
-        ) : null}
-      </div>
+    <div className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
-        <button
-          type="button"
-          aria-label={`Open color picker for ${label}`}
-          aria-expanded={open}
-          onClick={() => setOpen((isOpen) => !isOpen)}
-          className="size-11 shrink-0 rounded-md ring-1 ring-inset ring-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-          style={{ background: shown }}
-        />
-        <input
-          type="text"
-          value={draft}
-          aria-label={`${label} HEX color code`}
-          placeholder="#RRGGBB"
-          maxLength={7}
-          autoCapitalize="characters"
-          autoCorrect="off"
-          spellCheck={false}
-          onChange={(event) => onHexChange(event.currentTarget.value)}
-          onBlur={() => {
-            scrub.end();
-            setDraft(value ?? "");
-          }}
-          className="h-11 min-w-0 flex-1 rounded-md bg-bg px-3 font-mono text-sm uppercase text-fg ring-1 ring-inset ring-line focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-        />
-        <button
-          type="button"
-          aria-label={sampler.active ? "Cancel color sampling" : "Sample color from artwork"}
-          title={sampler.active ? "Cancel sampling" : "Pick a color from the artwork"}
-          onClick={() => sampler.active ? sampler.cancel() : sampler.start(pickSample)}
-          className={cx("flex size-11 shrink-0 items-center justify-center rounded-md ring-1 ring-inset ring-line transition-colors", sampler.active ? "bg-accent text-bg" : "text-muted hover:bg-elevated hover:text-fg")}
-        >
-          {sampler.active ? <X className="size-4" aria-hidden="true" /> : <Pipette className="size-4" aria-hidden="true" />}
-        </button>
+        <span className="min-w-0 flex-1 truncate text-xs text-muted">{label}</span>
+        <div className={cx("flex h-9 w-40 shrink-0 items-center gap-1.5 rounded-md bg-bg pl-1 pr-0.5 ring-1 ring-inset", open ? "ring-accent" : "ring-line")}>
+          <button
+            type="button"
+            aria-label={`${open ? "Close" : "Open"} color picker for ${label}`}
+            aria-expanded={open}
+            onClick={() => setOpen((isOpen) => !isOpen)}
+            className="relative size-7 shrink-0 overflow-hidden rounded-[5px] ring-1 ring-inset ring-white/15"
+            style={{ background: none ? "transparent" : shown }}
+          >
+            {none ? <span className="absolute left-1/2 top-1/2 h-px w-9 -translate-x-1/2 -translate-y-1/2 rotate-45 bg-danger" aria-hidden="true" /> : null}
+          </button>
+          <input
+            type="text"
+            value={none ? "" : draft.replace(/^#/, "")}
+            aria-label={`${label} HEX color code`}
+            placeholder={none ? "None" : "RRGGBB"}
+            maxLength={7}
+            autoCapitalize="characters"
+            autoCorrect="off"
+            spellCheck={false}
+            onChange={(event) => onHexChange(event.currentTarget.value)}
+            onFocus={(event) => event.currentTarget.select()}
+            onBlur={() => {
+              scrub.end();
+              setDraft(value ?? "");
+            }}
+            className="h-8 min-w-0 flex-1 bg-transparent font-mono text-xs uppercase text-fg outline-none placeholder:text-faint"
+          />
+          <button
+            type="button"
+            aria-label={sampler.active ? "Cancel color sampling" : "Pick a color from the artwork"}
+            onClick={() => sampler.active ? sampler.cancel() : sampler.start((color) => commit(color))}
+            className={cx("flex size-8 shrink-0 items-center justify-center rounded-[5px]", sampler.active ? "bg-accent text-bg" : "text-faint hover:text-fg")}
+          >
+            {sampler.active ? <X className="size-3.5" aria-hidden="true" /> : <Pipette className="size-3.5" aria-hidden="true" />}
+          </button>
+        </div>
       </div>
+      {sampler.active ? <p role="status" className="text-xs text-accent">Tap the canvas to pick a color.</p> : null}
       {open ? (
-        <div className="z-40 flex w-full flex-col gap-3 rounded-lg bg-surface p-3 shadow-pop">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-medium text-fg">Color picker</span>
-            <button type="button" aria-label="Close color picker" onClick={() => setOpen(false)} className="flex size-8 items-center justify-center rounded-md text-muted hover:bg-elevated hover:text-fg">
-              <X className="size-4" aria-hidden="true" />
-            </button>
-          </div>
+        <div className="flex flex-col gap-2.5 rounded-lg bg-bg p-2.5 ring-1 ring-inset ring-line">
           <div
             role="slider"
             aria-label="Saturation and brightness"
@@ -476,44 +481,126 @@ export function ColorField({
             onPointerCancel={() => scrub.end()}
             onKeyDown={(event) => {
               const amount = event.shiftKey ? 0.1 : 0.02;
-              if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+              if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) return;
               event.preventDefault();
               const next = { ...hsv };
               if (event.key === "ArrowLeft") next.saturation = clamp(next.saturation - amount, 0, 1);
               if (event.key === "ArrowRight") next.saturation = clamp(next.saturation + amount, 0, 1);
               if (event.key === "ArrowUp") next.brightness = clamp(next.brightness + amount, 0, 1);
               if (event.key === "ArrowDown") next.brightness = clamp(next.brightness - amount, 0, 1);
-              if (event.key === "Home") next.saturation = 0;
-              if (event.key === "End") next.saturation = 1;
               applyHsv(next);
             }}
-            className="relative aspect-square w-full touch-none overflow-hidden rounded-md outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            onKeyUp={() => scrub.end()}
+            className="relative h-32 w-full touch-none overflow-hidden rounded-md outline-none focus-visible:ring-2 focus-visible:ring-accent"
             style={{ background: `linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent), hsl(${hsv.hue} 100% 50%)` }}
           >
-            <span className="pointer-events-none absolute size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_1px_4px_rgba(0,0,0,0.8)]" style={{ left: `${hsv.saturation * 100}%`, top: `${(1 - hsv.brightness) * 100}%` }} />
+            <span
+              className="pointer-events-none absolute size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.35),0_1px_3px_rgba(0,0,0,0.6)]"
+              style={{ left: `${hsv.saturation * 100}%`, top: `${(1 - hsv.brightness) * 100}%`, background: none ? "transparent" : shown }}
+            />
           </div>
-          <label className="flex flex-col gap-1 text-xs text-muted">
-            <span className="flex justify-between"><span>Hue</span><span>{Math.round(hsv.hue)}°</span></span>
-            <input type="range" min="0" max="360" value={hsv.hue} aria-label="Hue" onChange={(event) => applyHsv({ ...hsv, hue: Number(event.currentTarget.value) })} onPointerUp={() => scrub.end()} onBlur={() => scrub.end()} className="h-5 w-full accent-accent" />
-          </label>
-          <div className="flex items-center gap-2">
-            <span className="flex-1 text-xs text-muted">Pick from artwork</span>
-            <button type="button" onClick={() => sampler.active ? sampler.cancel() : sampler.start(pickSample)} className={cx("flex min-h-10 items-center gap-2 rounded-md px-3 text-xs font-medium ring-1 ring-inset ring-line", sampler.active ? "bg-accent text-bg" : "text-fg hover:bg-elevated")}>
-              {sampler.active ? <X className="size-4" aria-hidden="true" /> : <Pipette className="size-4" aria-hidden="true" />}
-              {sampler.active ? "Cancel" : "Eyedropper"}
-            </button>
+          <HueBar hue={hsv.hue} onChange={(hue) => applyHsv({ ...hsv, hue })} onEnd={() => scrub.end()} />
+          <div className="flex items-center gap-1.5 overflow-x-auto">
+            {allowNone ? (
+              <button
+                type="button"
+                aria-label="No color"
+                aria-pressed={none}
+                onClick={() => commit(null)}
+                className={cx("relative size-6 shrink-0 overflow-hidden rounded-[5px] ring-1 ring-inset", none ? "ring-accent" : "ring-line-strong")}
+              >
+                <span className="absolute left-1/2 top-1/2 h-px w-8 -translate-x-1/2 -translate-y-1/2 rotate-45 bg-danger" aria-hidden="true" />
+              </button>
+            ) : null}
+            {swatches.map((color) => (
+              <button
+                key={color}
+                type="button"
+                aria-label={`Use color ${color}`}
+                title={color}
+                onClick={() => commit(color)}
+                className={cx("size-6 shrink-0 rounded-[5px] ring-1 ring-inset", !none && color === shown ? "ring-2 ring-accent" : "ring-white/15")}
+                style={{ background: color }}
+              />
+            ))}
           </div>
-          <div className="border-t border-line pt-3">
-            <p className="mb-2 text-xs text-muted">{sampler.recentColors.length ? "Sampled from this design" : "Quick colors"}</p>
-            <div className="flex flex-wrap gap-2">
-              {[...sampler.recentColors, ...quickColors.filter((color) => !sampler.recentColors.includes(color))].map((color) => (
-                <button key={color} type="button" aria-label={`Use color ${color}`} title={color} onClick={() => commit(color)} className="size-8 rounded-md ring-1 ring-inset ring-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent" style={{ background: color }} />
-              ))}
-            </div>
-          </div>
-          {sampler.active ? <p role="status" className="text-xs leading-relaxed text-accent">Click any pixel on the canvas to use that color.</p> : null}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** Thin hue strip. A tap jumps to that hue; sideways drags follow the finger; vertical swipes scroll. */
+function HueBar({ hue, onChange, onEnd }: { hue: number; onChange: (hue: number) => void; onEnd: () => void }) {
+  const drag = useRef<{ id: number; x: number; y: number; mode: "pending" | "drag" | "ignore" } | null>(null);
+
+  function hueAt(event: PointerEvent<HTMLDivElement>) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return clamp(((event.clientX - rect.left) / Math.max(1, rect.width)) * 360, 0, 359.9);
+  }
+
+  return (
+    <div
+      role="slider"
+      tabIndex={0}
+      aria-label="Hue"
+      aria-valuemin={0}
+      aria-valuemax={360}
+      aria-valuenow={Math.round(hue)}
+      onPointerDown={(event) => {
+        const mouse = event.pointerType === "mouse";
+        drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, mode: mouse ? "drag" : "pending" };
+        if (mouse) {
+          event.currentTarget.setPointerCapture(event.pointerId);
+          onChange(hueAt(event));
+        }
+      }}
+      onPointerMove={(event) => {
+        const current = drag.current;
+        if (!current || current.id !== event.pointerId || current.mode === "ignore") return;
+        if (current.mode === "pending") {
+          const dx = event.clientX - current.x;
+          const dy = event.clientY - current.y;
+          if (Math.hypot(dx, dy) < INTENT_SLOP) return;
+          if (Math.abs(dx) <= Math.abs(dy) * 1.2) {
+            current.mode = "ignore";
+            return;
+          }
+          current.mode = "drag";
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }
+        onChange(hueAt(event));
+      }}
+      onPointerUp={(event) => {
+        const current = drag.current;
+        drag.current = null;
+        if (!current || current.id !== event.pointerId) return;
+        if (current.mode === "pending") onChange(hueAt(event));
+        if (current.mode !== "ignore") onEnd();
+      }}
+      onPointerCancel={() => {
+        drag.current = null;
+        onEnd();
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        event.preventDefault();
+        const step = event.shiftKey ? 15 : 2;
+        onChange((hue + (event.key === "ArrowRight" ? step : -step) + 360) % 360);
+      }}
+      onKeyUp={() => onEnd()}
+      className="relative flex h-6 cursor-pointer items-center outline-none focus-visible:ring-2 focus-visible:ring-accent"
+      style={{ touchAction: "pan-y" }}
+    >
+      <div
+        className="h-2.5 w-full rounded-full ring-1 ring-inset ring-black/20"
+        style={{ background: "linear-gradient(to right, #f00 0%, #ff0 17%, #0f0 33%, #0ff 50%, #00f 67%, #f0f 83%, #f00 100%)" }}
+      />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.35),0_1px_3px_rgba(0,0,0,0.6)]"
+        style={{ left: `${(hue / 360) * 100}%`, background: `hsl(${hue} 100% 50%)` }}
+      />
     </div>
   );
 }

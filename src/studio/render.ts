@@ -245,6 +245,12 @@ function paintGroup(ctx: CanvasRenderingContext2D, group: GroupLayer, opts: Pain
     ctx.fill();
     clearShadow(ctx);
   }
+  if ((group.strokeWidth ?? 0) > 0) {
+    roundPath(ctx, -size.w / 2, -size.h / 2, size.w, size.h, group.radius);
+    ctx.lineWidth = group.strokeWidth ?? 0;
+    ctx.strokeStyle = group.stroke ?? "#f4f4f5";
+    ctx.stroke();
+  }
   if (opts.editor && items.length === 0) {
     ctx.save();
     roundPath(ctx, -size.w / 2, -size.h / 2, size.w, size.h, Math.max(12, group.radius));
