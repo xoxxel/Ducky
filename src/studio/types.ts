@@ -53,6 +53,10 @@ export type ImageLayer = LayerBase & {
   width: number;
   radius: number;
   tint?: string;
+  /** SVG only: stroke width set on the root <svg> (line icons). */
+  strokeWidth?: number;
+  /** Set when the image came from the icon library. */
+  icon?: string;
 };
 
 export type ChildLayer = TextLayer | ShapeLayer | ImageLayer;
@@ -104,6 +108,18 @@ export type DesignDoc = {
 export type ProjectRecord = DesignDoc & { thumb: string };
 
 export type Folder = { id: string; name: string; createdAt: number };
+
+/** A saved, reusable piece (an element, a block or an uploaded SVG), shared by all designs. */
+export type LibraryItem = {
+  id: string;
+  name: string;
+  /** The saved layer, positioned at the origin. */
+  layer: Layer;
+  /** min(width, height) of the design it was saved from, to rescale it for other sizes. */
+  unit: number;
+  thumb: string;
+  createdAt: number;
+};
 
 export type Size = { w: number; h: number };
 export type Point = { x: number; y: number };

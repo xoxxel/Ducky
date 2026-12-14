@@ -7,6 +7,7 @@ import {
   Copy,
   Group,
   Image as ImageIcon,
+  LibraryBig,
   LogOut,
   Palette,
   Pencil,
@@ -17,10 +18,11 @@ import {
   Ungroup,
 } from "lucide-react";
 import { cx } from "@/components/studio/controls";
+import { useLibrary } from "@/studio/library";
 import { findLayer, useStudio } from "@/studio/store";
 import type { GroupLayer, Layer } from "@/studio/types";
 
-type View = "main" | "blocks" | "new" | "rename";
+type View = "main" | "blocks" | "new" | "rename" | "save";
 
 const MENU_WIDTH = 248;
 
@@ -151,6 +153,7 @@ export function LayerMenu({
                 if (moved) draft.layers.push(moved);
               });
             })} />}
+            <MenuItem icon={<LibraryBig className="size-4" />} label="Save to library" onClick={() => setView("save")} />
             <div className="my-1 h-px bg-line" />
             <MenuItem icon={<Trash2 className="size-4" />} label="Delete" danger onClick={() => run(() => {
               store().select(layer.id);
@@ -186,6 +189,17 @@ export function LayerMenu({
             hint={`“${layer.name}” goes inside. You can change the block’s color, padding and alignment next.`}
             onBack={() => setView(blocks.length ? "blocks" : "main")}
             onSubmit={createBlock}
+          />
+        ) : null}
+
+        {view === "save" ? (
+          <NameForm
+            title="Save to library"
+            initial={layer.name}
+            submitLabel="Save component"
+            hint="Saved components can be added to any design from Library → My components."
+            onBack={() => setView("main")}
+            onSubmit={(name) => run(() => void useLibrary.getState().saveLayer(layer.id, name))}
           />
         ) : null}
 
@@ -282,7 +296,7 @@ function NameForm({
         autoFocus
         value={name}
         maxLength={48}
-        aria-label="Block name"
+        aria-label={title}
         onFocus={(event) => event.currentTarget.select()}
         onChange={(event) => setName(event.target.value)}
         className="h-11 rounded-lg bg-bg px-3 text-sm text-fg ring-1 ring-inset ring-line focus-visible:ring-accent"

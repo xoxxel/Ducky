@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { formatById } from "@/studio/formats";
+import { iconDataUrl } from "@/studio/images";
 import { clampWeight, loadFonts, onFontLoaded } from "@/studio/fonts";
 import {
   deleteDesignFile,
@@ -78,6 +79,10 @@ type StudioState = {
   addShape: (shape: ShapeKind) => void;
   addImage: (src: string) => void;
   addGroup: () => void;
+  /** Adds a line icon from the icon library. */
+  addIcon: (name: string, inner: string) => void;
+  /** Adds a copy of a saved/preset layer, rescaled from a design whose min side was `unit`. */
+  insertLayer: (layer: Layer, unit: number) => void;
   wrapInGroup: (id: string, name?: string) => void;
   moveToGroup: (layerId: string, groupId: string) => void;
   ungroup: (id: string) => void;
@@ -164,12 +169,29 @@ function scaleChild(layer: ChildLayer, factor: number) {
     layer.maxWidth *= factor;
     layer.padX *= factor;
     layer.padY *= factor;
+    layer.radius *= factor;
   } else if (layer.type === "shape") {
     layer.width *= factor;
     layer.height *= factor;
+    layer.radius *= factor;
+    layer.strokeWidth *= factor;
   } else {
     layer.width *= factor;
+    layer.radius *= factor;
   }
+}
+
+/** Resizes a whole layer (and a block's contents) by `factor`. */
+export function scaleLayer(layer: Layer, factor: number) {
+  if (layer.type === "group") {
+    layer.gap *= factor;
+    layer.padding *= factor;
+    layer.radius *= factor;
+    if (layer.strokeWidth) layer.strokeWidth *= factor;
+    for (const child of layer.children) scaleChild(child, factor);
+    return;
+  }
+  scaleChild(layer, factor);
 }
 
 function strip(record: ProjectRecord): DesignDoc {
@@ -740,6 +762,40 @@ export const useStudio = create<StudioState>((set, get) => {
         draft.layers.push(group);
       }, true);
       set({ selectedId: group.id, editing: false, sheet: "inspect" });
+    },
+
+    addIcon: (name, inner) => {
+      const doc = get().doc;
+      if (!doc) return;
+      const label = name.replace(/-/g, " ").replace(/\b\w/, (c) => c.toUpperCase());
+      const layer: ImageLayer = {
+        ...makeImage(doc, iconDataUrl(inner), 0.18),
+        name: nextName(doc, label),
+        tint: ink(doc),
+        strokeWidth: 2,
+        icon: name,
+      };
+      commit((draft) => {
+        draft.layers.push(layer);
+      }, true);
+      set({ selectedId: layer.id, editing: false, sheet: "none" });
+    },
+
+    insertLayer: (source, unit) => {
+      const doc = get().doc;
+      if (!doc) return;
+      const layer = reId(source);
+      const factor = Math.min(doc.width, doc.height) / Math.max(1, unit);
+      if (Math.abs(factor - 1) > 0.001) scaleLayer(layer, factor);
+      layer.x = doc.width / 2;
+      layer.y = doc.height / 2;
+      layer.locked = false;
+      layer.hidden = false;
+      layer.name = nextName(doc, layer.name);
+      commit((draft) => {
+        draft.layers.push(layer);
+      }, true);
+      set({ selectedId: layer.id, editing: false, sheet: "none" });
     },
 
     wrapInGroup: (id, name) => {

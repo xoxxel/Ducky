@@ -756,6 +756,7 @@ export function Stage() {
           ref={textRef}
           value={editingLayer.text}
           aria-label="Edit text"
+          dir="auto"
           onChange={(event) => {
             const value = event.target.value;
             if (!typing.current) {

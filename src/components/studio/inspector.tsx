@@ -458,7 +458,7 @@ function ImageInspector({ layer }: { layer: Extract<Layer, { type: "image" }> })
         onClick={() => requestImage("replace")}
         className="h-10 rounded-md bg-fg text-sm font-medium text-bg hover:opacity-90"
       >
-        Replace image
+        {layer.icon ? "Replace with an image" : "Replace image"}
       </button>
       {/^data:image\/svg\+xml[;,]/i.test(layer.src) ? (
         <ColorField label="SVG color" value={layer.tint ?? "#202124"} onChange={(tint) => {
@@ -467,6 +467,11 @@ function ImageInspector({ layer }: { layer: Extract<Layer, { type: "image" }> })
             if (item.type === "image") item.tint = tint;
           });
         }} />
+      ) : null}
+      {layer.strokeWidth !== undefined ? (
+        <SliderField label="Line width" min={0.5} max={4} step={0.25} value={layer.strokeWidth} format={(value) => value.toFixed(2)} onChange={(strokeWidth) => live(layer.id, (item) => {
+          if (item.type === "image") item.strokeWidth = Math.round(strokeWidth * 4) / 4;
+        })} />
       ) : null}
       <SliderField label="Width" min={24} max={2400} value={layer.width} onChange={(width) => live(layer.id, (item) => {
         if (item.type === "image") item.width = width;

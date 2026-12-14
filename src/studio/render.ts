@@ -183,6 +183,12 @@ function paintShape(ctx: CanvasRenderingContext2D, layer: ShapeLayer) {
   }
 }
 
+/** Direction of a line from its first strong character, so Persian punctuation lands on the right side. */
+function lineDirection(line: string): CanvasDirection {
+  const strong = line.match(/[A-Za-z\u00C0-\u024F\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/);
+  return strong && /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(strong[0]) ? "rtl" : "ltr";
+}
+
 function paintText(ctx: CanvasRenderingContext2D, layer: TextLayer, hideGlyphs: boolean) {
   setFont(ctx, layer);
   const lines = textLines(ctx, layer);
@@ -202,6 +208,7 @@ function paintText(ctx: CanvasRenderingContext2D, layer: TextLayer, hideGlyphs: 
   const innerH = lines.length * layer.size * layer.lineHeight;
   const anchor = layer.align === "left" ? -size.w / 2 + layer.padX : layer.align === "right" ? size.w / 2 - layer.padX : 0;
   lines.forEach((line, index) => {
+    ctx.direction = lineDirection(line);
     const y = -innerH / 2 + (index + 0.5) * layer.size * layer.lineHeight;
     if (layer.strokeWidth > 0) {
       ctx.lineWidth = layer.strokeWidth * 2;
@@ -216,7 +223,7 @@ function paintText(ctx: CanvasRenderingContext2D, layer: TextLayer, hideGlyphs: 
 
 function paintImage(ctx: CanvasRenderingContext2D, layer: Extract<Layer, { type: "image" }>) {
   const size = measure(layer);
-  const image = getImage(tintSvgSource(layer.src, layer.tint ?? "#202124"));
+  const image = getImage(tintSvgSource(layer.src, layer.tint ?? "#202124", layer.strokeWidth));
   if (layer.shadow) setShadow(ctx);
   ctx.save();
   if (layer.radius > 0) {
