@@ -191,6 +191,22 @@ function BlocksTab({ onAdded }: { onAdded: () => void }) {
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-4">
         <div className="grid grid-cols-2 gap-2">
+          <Tile
+            title="Empty block"
+            subtitle="Start from scratch"
+            art={
+              <span className="flex size-full items-center justify-center p-6">
+                <span className="flex size-full flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-line-strong text-muted">
+                  <Plus className="size-6" aria-hidden="true" />
+                </span>
+              </span>
+            }
+            onClick={() => {
+              // A container with a title and subtitle to start from; its settings open next.
+              useStudio.getState().addGroup();
+              onAdded();
+            }}
+          />
           {PRESETS.map((preset) => (
             <Tile
               key={preset.id}
@@ -205,7 +221,7 @@ function BlocksTab({ onAdded }: { onAdded: () => void }) {
           ))}
         </div>
         <p className="mt-3 px-1 text-xs leading-relaxed text-faint">
-          Everything stays editable. Customize a block, then long-press it and choose Save to library to reuse it in any design.
+          Everything stays editable. To group items you already have, long-press one and choose Add to block. Customize a block, then choose Save to library to reuse it in any design.
         </p>
       </div>
     </>
@@ -425,7 +441,7 @@ function SaveForm({ initial, onSave, onCancel }: { initial: string; onSave: (nam
 
 /* ---------- Shared bits ---------- */
 
-function Tile({ thumb, title, subtitle, onClick }: { thumb?: string; title: string; subtitle: string; onClick: () => void }) {
+function Tile({ thumb, art, title, subtitle, onClick }: { thumb?: string; art?: ReactNode; title: string; subtitle: string; onClick: () => void }) {
   return (
     <button
       type="button"
@@ -433,7 +449,7 @@ function Tile({ thumb, title, subtitle, onClick }: { thumb?: string; title: stri
       className="flex w-full flex-col overflow-hidden rounded-xl bg-bg text-left ring-1 ring-inset ring-line transition-colors hover:ring-line-strong active:bg-elevated"
     >
       <span className="block aspect-square w-full bg-stage">
-        {thumb ? <img src={thumb} alt="" className="size-full object-cover" /> : <span className="block size-full animate-pulse bg-elevated/60" />}
+        {art ?? (thumb ? <img src={thumb} alt="" className="size-full object-cover" /> : <span className="block size-full animate-pulse bg-elevated/60" />)}
       </span>
       <span className="block px-2.5 py-2">
         <span className="block truncate text-sm text-fg">{title}</span>
