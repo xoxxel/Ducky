@@ -6,7 +6,7 @@ import type { DesignDoc } from "@/studio/types";
 
 export function DocPreview({ doc, className = "h-48" }: { doc: DesignDoc; className?: string }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const fontsReady = useStudio((state) => state.fontsReady);
+  const fontsEpoch = useStudio((state) => state.fontsEpoch);
   const landscape = doc.width > doc.height;
 
   useEffect(() => {
@@ -28,13 +28,12 @@ export function DocPreview({ doc, className = "h-48" }: { doc: DesignDoc; classN
     const observer = new ResizeObserver(draw);
     observer.observe(canvas);
     const stop = onAssets(draw);
-    void document.fonts?.ready.then(draw);
     draw();
     return () => {
       observer.disconnect();
       stop();
     };
-  }, [doc, fontsReady]);
+  }, [doc, fontsEpoch]);
 
   return (
     <div className={`flex items-center justify-center bg-stage ${className}`}>

@@ -17,6 +17,7 @@ import {
   type View,
   type Viewport,
 } from "@/studio/geometry";
+import { fontStack } from "@/studio/fonts";
 import { readImageFile } from "@/studio/images";
 import { useColorSampler } from "@/components/studio/color-sampler";
 import { LayerMenu } from "@/components/studio/layer-menu";
@@ -76,7 +77,7 @@ export function Stage() {
   const selectedId = useStudio((state) => state.selectedId);
   const sampler = useColorSampler();
   const editing = useStudio((state) => state.editing);
-  const fontsReady = useStudio((state) => state.fontsReady);
+  const fontsEpoch = useStudio((state) => state.fontsEpoch);
   const drawRef = useRef<() => void>(() => {});
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -169,7 +170,7 @@ export function Stage() {
     field.style.width = `${Math.max(48, size.w * zoom)}px`;
     field.style.height = `${Math.max(24, size.h * zoom)}px`;
     field.style.transform = `translate(-50%, -50%) rotate(${layer.rotation}rad)`;
-    field.style.fontFamily = `${layer.font}, IRANSans, sans-serif`;
+    field.style.fontFamily = fontStack(layer.font);
     field.style.fontWeight = String(layer.weight);
     field.style.fontSize = `${layer.size * zoom}px`;
     field.style.lineHeight = String(layer.lineHeight);
@@ -320,7 +321,7 @@ export function Stage() {
   }, [doc?.id, doc?.width, doc?.height]);
 
   useLayoutEffect(() => {
-    void fontsReady;
+    void fontsEpoch;
     draw();
   });
 

@@ -1,5 +1,6 @@
 import { whenDecoded } from "@/studio/images";
-import { renderDocument } from "@/studio/render";
+import { loadFonts } from "@/studio/fonts";
+import { fontFaces, renderDocument } from "@/studio/render";
 import type { DesignDoc } from "@/studio/types";
 
 function sources(doc: DesignDoc): string[] {
@@ -12,7 +13,7 @@ function sources(doc: DesignDoc): string[] {
 }
 
 export async function exportPng(doc: DesignDoc, scale: number): Promise<Blob> {
-  if (typeof document !== "undefined" && document.fonts?.ready) await document.fonts.ready;
+  await loadFonts(fontFaces(doc));
   await Promise.all(sources(doc).map((src) => whenDecoded(src)));
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(doc.width * scale));

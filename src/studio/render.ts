@@ -1,4 +1,5 @@
 import { toLocal } from "@/studio/geometry";
+import { fontShorthand, requestFont } from "@/studio/fonts";
 import { getImage, tintSvgSource } from "@/studio/images";
 import type { ChildLayer, DesignDoc, GroupLayer, Layer, Point, ShapeLayer, Size, TextLayer } from "@/studio/types";
 
@@ -21,7 +22,8 @@ function context(): CanvasRenderingContext2D | null {
 }
 
 function setFont(ctx: CanvasRenderingContext2D, layer: TextLayer) {
-  ctx.font = `${layer.weight} ${layer.size}px ${layer.font}, IRANSans, sans-serif`;
+  requestFont(layer.font, layer.weight);
+  ctx.font = fontShorthand(layer.font, layer.weight, layer.size);
   ctx.letterSpacing = `${layer.letterSpacing}px`;
 }
 
@@ -302,4 +304,15 @@ export function renderThumb(doc: DesignDoc, maxWidth = 360): string {
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   renderDocument(ctx, doc);
   return canvas.toDataURL("image/jpeg", 0.74);
+}
+
+/** Every font face a design uses (so it can be loaded before export or thumbnails). */
+export function fontFaces(doc: DesignDoc): { font: string; weight: number }[] {
+  const faces: { font: string; weight: number }[] = [];
+  const visit = (layer: Layer) => {
+    if (layer.type === "text") faces.push({ font: layer.font, weight: layer.weight });
+    else if (layer.type === "group") layer.children.forEach(visit);
+  };
+  doc.layers.forEach(visit);
+  return faces;
 }
