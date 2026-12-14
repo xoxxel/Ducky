@@ -57,7 +57,8 @@ type StudioState = {
   addShape: (shape: ShapeKind) => void;
   addImage: (src: string) => void;
   addGroup: () => void;
-  wrapInGroup: (id: string) => void;
+  wrapInGroup: (id: string, name?: string) => void;
+  moveToGroup: (layerId: string, groupId: string) => void;
   ungroup: (id: string) => void;
   addToGroup: (groupId: string, kind: "text" | ShapeKind) => void;
   addImageToGroup: (groupId: string, src: string) => void;
@@ -588,14 +589,14 @@ export const useStudio = create<StudioState>((set, get) => {
       set({ selectedId: group.id, editing: false, sheet: "inspect" });
     },
 
-    wrapInGroup: (id) => {
+    wrapInGroup: (id, name) => {
       const doc = get().doc;
       const found = findLayer(doc, id);
       if (!doc || !found || found.parent || found.layer.type === "group") return;
       const source = found.layer;
       const unit = Math.min(doc.width, doc.height);
       const group: GroupLayer = {
-        ...baseLayer(doc, nextName(doc, "Block")),
+        ...baseLayer(doc, name?.trim() ? name.trim().slice(0, 48) : nextName(doc, "Block")),
         x: source.x,
         y: source.y,
         type: "group",
@@ -612,7 +613,7 @@ export const useStudio = create<StudioState>((set, get) => {
         if (index >= 0) draft.layers.splice(index, 1, group);
       }, true);
       set({ selectedId: group.id, editing: false });
-      get().showToast("Block created — add more items from Edit");
+      get().showToast(`“${group.name}” created`);
     },
 
     ungroup: (id) => {
@@ -662,6 +663,34 @@ export const useStudio = create<StudioState>((set, get) => {
         draft.layers.splice(index, 1);
         group.children.push(asChild(layer));
       }, true);
+    },
+
+    moveToGroup: (layerId, groupId) => {
+      const found = findLayer(get().doc, layerId);
+      if (!found || found.layer.type === "group" || found.parent?.id === groupId) return;
+      commit((draft) => {
+        const target = draft.layers.find((layer) => layer.id === groupId);
+        if (target?.type !== "group") return;
+        let moved: ChildLayer | null = null;
+        const index = draft.layers.findIndex((layer) => layer.id === layerId);
+        if (index >= 0) {
+          moved = draft.layers[index] as ChildLayer;
+          draft.layers.splice(index, 1);
+        } else {
+          for (const layer of draft.layers) {
+            if (layer.type !== "group") continue;
+            const child = layer.children.find((item) => item.id === layerId);
+            if (child) {
+              moved = child;
+              layer.children = layer.children.filter((item) => item.id !== layerId);
+            }
+          }
+        }
+        if (moved) target.children.push(asChild(moved));
+      }, true);
+      const name = get().doc?.layers.find((layer) => layer.id === groupId)?.name;
+      set({ selectedId: layerId, editing: false });
+      if (name) get().showToast(`Added to “${name}”`);
     },
 
     moveOutOfGroup: (childId) => {

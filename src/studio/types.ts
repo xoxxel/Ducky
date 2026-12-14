@@ -69,6 +69,9 @@ export type GroupLayer = LayerBase & {
   padding: number;
   fill: string | null;
   radius: number;
+  /** Optional border (older blocks don't have it). */
+  strokeWidth?: number;
+  stroke?: string;
   children: ChildLayer[];
 };
 

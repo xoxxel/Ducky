@@ -19,6 +19,7 @@ import {
 } from "@/studio/geometry";
 import { readImageFile } from "@/studio/images";
 import { useColorSampler } from "@/components/studio/color-sampler";
+import { LayerMenu } from "@/components/studio/layer-menu";
 import { onAssets } from "@/studio/images";
 import { groupLayout, hitTest, measure, renderDocument } from "@/studio/render";
 import { childWorld, findLayer, patchLayer, useStudio } from "@/studio/store";
@@ -77,6 +78,31 @@ export function Stage() {
   const editing = useStudio((state) => state.editing);
   const fontsReady = useStudio((state) => state.fontsReady);
   const drawRef = useRef<() => void>(() => {});
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastLongPress = useRef(0);
+
+  function cancelPress() {
+    if (pressTimer.current) clearTimeout(pressTimer.current);
+    pressTimer.current = null;
+  }
+
+  /** Which layer a long-press / right-click at this canvas point is about (an item inside a block wins). */
+  function menuTarget(point: Point): string | null {
+    const current = useStudio.getState().doc;
+    if (!current) return null;
+    const hit = hitTest(current, point, 6 / viewRef.current.zoom);
+    if (!hit) return null;
+    return hit.type === "group" ? childAt(hit, point) ?? hit.id : hit.id;
+  }
+
+  function openMenu(id: string, screen: Point) {
+    cancelPress();
+    dragRef.current = null;
+    guidesRef.current = [];
+    useStudio.getState().select(id);
+    setMenu({ id, x: screen.x, y: screen.y });
+  }
 
   function setView(next: View) {
     viewRef.current = next;
@@ -398,6 +424,7 @@ export function Stage() {
     const screen = screenFromEvent(event);
     pointers.current.set(event.pointerId, screen);
     if (pointers.current.size >= 2) {
+      cancelPress();
       startPinch();
       return;
     }
@@ -446,6 +473,19 @@ export function Stage() {
     if (!drill || before === hit?.id) useStudio.getState().select(hit ? hit.id : null);
     if (hit && !hit.locked) {
       dragRef.current = { kind: "move", id: hit.id, startDoc: docPoint, origin: { x: hit.x, y: hit.y }, moved: false, drill };
+      if (event.pointerType !== "mouse") {
+        cancelPress();
+        pressTimer.current = setTimeout(() => {
+          pressTimer.current = null;
+          const drag = dragRef.current;
+          if (!drag || drag.kind !== "move" || drag.moved || pointers.current.size !== 1) return;
+          const target = menuTarget(docPoint);
+          if (!target) return;
+          lastLongPress.current = Date.now();
+          if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") navigator.vibrate(12);
+          openMenu(target, screen);
+        }, 480);
+      }
       return;
     }
     dragRef.current = { kind: "pan", sx: screen.x, sy: screen.y, panX: active.panX, panY: active.panY };
@@ -476,7 +516,8 @@ export function Stage() {
     if (drag.kind === "move") {
       const dx = docPoint.x - drag.startDoc.x;
       const dy = docPoint.y - drag.startDoc.y;
-      if (!drag.moved && Math.hypot(dx, dy) < 3) return;
+      if (!drag.moved && Math.hypot(dx, dy) * active.zoom < 8) return;
+      cancelPress();
       ensureGesture(drag);
       let x = drag.origin.x + dx;
       let y = drag.origin.y + dy;
@@ -574,6 +615,7 @@ export function Stage() {
   }
 
   function onPointerUp(event: React.PointerEvent<HTMLCanvasElement>) {
+    cancelPress();
     pointers.current.delete(event.pointerId);
     if (pointers.current.size >= 1) {
       if (pointers.current.size === 1) dragRef.current = null;
@@ -687,7 +729,18 @@ export function Stage() {
           useStudio.getState().startEditing();
         }
       }}
-      onContextMenu={(event) => event.preventDefault()}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        // Touch long-press already opened the menu from our own timer.
+        if (Date.now() - lastLongPress.current < 1200 || menu) return;
+        const native = event.nativeEvent as PointerEvent;
+        if (native.pointerType && native.pointerType !== "mouse") return;
+        const current = useStudio.getState().doc;
+        if (!current) return;
+        const screen = screenFromEvent(event);
+        const target = menuTarget(screenToDoc(screen, viewRef.current, current, viewport()));
+        if (target) openMenu(target, screen);
+      }}
     >
       <canvas
         ref={canvasRef}
@@ -729,6 +782,14 @@ export function Stage() {
             <p className="mt-1 text-xs text-muted">Add text, an image, a shape or a block.</p>
           </div>
         </div>
+      ) : null}
+      {menu ? (
+        <LayerMenu
+          layerId={menu.id}
+          anchor={{ x: menu.x, y: menu.y }}
+          bounds={viewport()}
+          onClose={() => setMenu(null)}
+        />
       ) : null}
       <div className="absolute right-3 top-3 z-20 flex items-center gap-1 rounded-md bg-surface/95 px-1 shadow-ring backdrop-blur-sm lg:bottom-3 lg:left-1/2 lg:right-auto lg:top-auto lg:-translate-x-1/2">
         <button type="button" aria-label="Zoom out" onClick={() => zoomBy(1 / 1.15)} className="flex size-10 items-center justify-center text-muted hover:text-fg">

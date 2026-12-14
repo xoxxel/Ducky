@@ -854,7 +854,21 @@ function GroupInspector({ layer }: { layer: GroupLayer }) {
             if (fill && item.padding < 8) item.padding = Math.round(unit * 0.04);
           })}
         />
-        {layer.fill ? (
+        <SliderField label="Border" min={0} max={24} step={0.5} value={layer.strokeWidth ?? 0} onChange={(strokeWidth) => live(layer.id, (item) => {
+          if (item.type !== "group") return;
+          item.strokeWidth = strokeWidth;
+          if (!item.stroke) item.stroke = "#f4f4f5";
+          if (strokeWidth > 0 && item.padding < 8) item.padding = Math.round(unit * 0.04);
+        })} />
+        {(layer.strokeWidth ?? 0) > 0 ? (
+          <ColorField label="Border color" value={layer.stroke ?? "#f4f4f5"} onChange={(stroke) => {
+            if (!stroke) return;
+            live(layer.id, (item) => {
+              if (item.type === "group") item.stroke = stroke;
+            });
+          }} />
+        ) : null}
+        {layer.fill || (layer.strokeWidth ?? 0) > 0 ? (
           <SliderField label="Corner" min={0} max={Math.round(unit * 0.2)} value={layer.radius} onChange={(radius) => live(layer.id, (item) => {
             if (item.type === "group") item.radius = radius;
           })} />

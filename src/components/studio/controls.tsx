@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Pipette, X } from "lucide-react";
 import { useColorSampler } from "@/components/studio/color-sampler";
 import { useStudio } from "@/studio/store";
@@ -60,6 +60,37 @@ export function IconButton({
   );
 }
 
+type SliderDrag = {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  startValue: number;
+  width: number;
+  /** pending: finger is down but we don't know yet whether it's a scroll or a slide. */
+  mode: "pending" | "drag" | "ignore";
+};
+
+/** Movement (px) before we decide whether a touch is a scroll or a slide. */
+const INTENT_SLOP = 8;
+
+function decimalsOf(step: number): number {
+  const text = String(step);
+  const dot = text.indexOf(".");
+  return dot < 0 ? 0 : text.length - dot - 1;
+}
+
+function snapValue(value: number, min: number, max: number, step: number): number {
+  const clamped = Math.min(max, Math.max(min, value));
+  const snapped = Math.round((clamped - min) / step) * step + min;
+  return Number(Math.min(max, Math.max(min, snapped)).toFixed(decimalsOf(step)));
+}
+
+/**
+ * Touch-safe slider. On touch, nothing changes when the finger lands: the slider only takes over
+ * once the finger clearly moves sideways, and it moves the value relative to where the drag began
+ * (no jump to the touch point). Vertical movement is left to the panel so it scrolls normally.
+ * With a mouse it behaves like a regular slider. Tap the value to type an exact number.
+ */
 export function SliderField({
   label,
   value,
@@ -78,29 +109,171 @@ export function SliderField({
   format?: (value: number) => string;
 }) {
   const scrub = useScrub();
-  const shown = format ? format(value) : String(Math.round(value));
+  const trackRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<SliderDrag | null>(null);
+  const [active, setActive] = useState(false);
+  const [typing, setTyping] = useState(false);
+  const safe = Number.isFinite(value) ? value : min;
+  const shown = format ? format(safe) : String(Math.round(safe));
+  const percent = shown.trim().endsWith("%");
+  const ratio = max > min ? (Math.min(max, Math.max(min, safe)) - min) / (max - min) : 0;
+
+  function apply(next: number) {
+    const snapped = snapValue(next, min, max, step);
+    scrub.change(() => onChange(snapped));
+  }
+
+  function valueAt(clientX: number): number {
+    const rect = trackRef.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0) return safe;
+    return min + ((clientX - rect.left) / rect.width) * (max - min);
+  }
+
+  function onPointerDown(event: PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
+    const width = trackRef.current?.getBoundingClientRect().width ?? 1;
+    const mouse = event.pointerType === "mouse";
+    dragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      startValue: safe,
+      width: Math.max(1, width),
+      mode: mouse ? "drag" : "pending",
+    };
+    if (mouse) {
+      event.preventDefault();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      event.currentTarget.focus();
+      setActive(true);
+      apply(valueAt(event.clientX));
+    }
+  }
+
+  function onPointerMove(event: PointerEvent<HTMLDivElement>) {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId || drag.mode === "ignore") return;
+    const dx = event.clientX - drag.startX;
+    const dy = event.clientY - drag.startY;
+    if (drag.mode === "pending") {
+      if (Math.hypot(dx, dy) < INTENT_SLOP) return;
+      if (Math.abs(dx) <= Math.abs(dy) * 1.2) {
+        // Mostly vertical: this is a scroll, stay out of the way.
+        drag.mode = "ignore";
+        return;
+      }
+      drag.mode = "drag";
+      event.currentTarget.setPointerCapture(event.pointerId);
+      setActive(true);
+    }
+    if (event.pointerType === "mouse") {
+      apply(valueAt(event.clientX));
+      return;
+    }
+    apply(drag.startValue + (dx / drag.width) * (max - min));
+  }
+
+  function finish(event: PointerEvent<HTMLDivElement>, cancelled: boolean) {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    setActive(false);
+    if (drag.mode !== "drag") return;
+    if (cancelled) scrub.change(() => onChange(drag.startValue));
+    scrub.end();
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const big = Math.max(step, (max - min) / 10);
+    const delta =
+      event.key === "ArrowRight" || event.key === "ArrowUp"
+        ? event.shiftKey ? big : step
+        : event.key === "ArrowLeft" || event.key === "ArrowDown"
+          ? event.shiftKey ? -big : -step
+          : event.key === "PageUp"
+            ? big
+            : event.key === "PageDown"
+              ? -big
+              : null;
+    if (event.key === "Home" || event.key === "End") {
+      event.preventDefault();
+      apply(event.key === "Home" ? min : max);
+      return;
+    }
+    if (delta === null) return;
+    event.preventDefault();
+    apply(safe + delta);
+  }
+
+  function commitTyped(text: string) {
+    setTyping(false);
+    const parsed = Number(text.replace(/[^0-9.+-]/g, ""));
+    if (text.trim() === "" || !Number.isFinite(parsed)) return;
+    apply(percent ? parsed / 100 : parsed);
+    scrub.end();
+  }
+
   return (
-    <label className="flex flex-col gap-1">
-      <span className="flex items-center justify-between text-xs text-muted">
+    <div className="flex flex-col gap-1">
+      <span className="flex min-h-7 items-center justify-between text-xs text-muted">
         <span>{label}</span>
-        <span className="tabular-nums text-fg">{shown}</span>
+        {typing ? (
+          <input
+            autoFocus
+            inputMode="decimal"
+            aria-label={`${label} value`}
+            defaultValue={percent ? String(Math.round(safe * 100)) : shown.replace(/[^0-9.+-]/g, "")}
+            onFocus={(event) => event.currentTarget.select()}
+            onBlur={(event) => commitTyped(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") event.currentTarget.blur();
+              if (event.key === "Escape") setTyping(false);
+            }}
+            className="h-7 w-20 rounded-md bg-bg px-2 text-right text-xs tabular-nums text-fg ring-1 ring-inset ring-accent"
+          />
+        ) : (
+          <button
+            type="button"
+            aria-label={`${label}: ${shown}. Tap to type a value`}
+            onClick={() => setTyping(true)}
+            className="-mr-1 min-h-7 rounded-md px-1.5 tabular-nums text-fg underline decoration-line-strong decoration-dotted underline-offset-4 hover:bg-elevated"
+          >
+            {shown}
+          </button>
+        )}
       </span>
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={Number.isFinite(value) ? value : min}
+      <div
+        role="slider"
+        tabIndex={0}
         aria-label={label}
-        onInput={(event) => {
-          const next = Number(event.currentTarget.value);
-          scrub.change(() => onChange(next));
-        }}
-        onPointerUp={() => scrub.end()}
-        onBlur={() => scrub.end()}
+        aria-valuemin={min}
+        aria-valuemax={max}
+        aria-valuenow={safe}
+        aria-valuetext={shown}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={(event) => finish(event, false)}
+        onPointerCancel={(event) => finish(event, true)}
+        onLostPointerCapture={(event) => finish(event, false)}
+        onKeyDown={onKeyDown}
         onKeyUp={() => scrub.end()}
-      />
-    </label>
+        onBlur={() => scrub.end()}
+        className="group relative flex h-9 cursor-pointer select-none items-center outline-none"
+        style={{ touchAction: "pan-y" }}
+      >
+        <div ref={trackRef} className="relative h-0.5 w-full rounded-full bg-line-strong">
+          <div className="absolute inset-y-0 left-0 rounded-full bg-muted/60" style={{ width: `${ratio * 100}%` }} />
+          <span
+            aria-hidden="true"
+            className={cx(
+              "absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-bg bg-fg shadow-ring transition-transform duration-100 group-focus-visible:ring-2 group-focus-visible:ring-accent",
+              active && "scale-125 ring-2 ring-accent",
+            )}
+            style={{ left: `${ratio * 100}%` }}
+          />
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -173,6 +346,10 @@ export function Segmented<T extends string>({
   );
 }
 
+/**
+ * Compact color control: one row (swatch · hex · eyedropper). Tapping the swatch opens a small
+ * picker under it — saturation/brightness area, a thin hue bar, hex and recent colors.
+ */
 export function ColorField({
   label,
   value,
@@ -186,12 +363,19 @@ export function ColorField({
 }) {
   const scrub = useScrub();
   const sampler = useColorSampler();
-  const shown = value && value !== "none" ? value : "#8eb4ff";
+  const none = !value || value === "none";
+  const shown = !none ? value : "#8eb4ff";
   const [draft, setDraft] = useState(value ?? "");
   const [open, setOpen] = useState(false);
   const [hsv, setHsv] = useState(() => hexToHsv(shown));
+  const lastHex = useRef(shown);
   useEffect(() => setDraft(value ?? ""), [value]);
-  useEffect(() => setHsv(hexToHsv(shown)), [shown]);
+  useEffect(() => {
+    // Keep the hue we're on when the color comes back as our own edit (grays lose their hue in hex).
+    if (shown === lastHex.current) return;
+    lastHex.current = shown;
+    setHsv(hexToHsv(shown));
+  }, [shown]);
 
   function commit(next: string | null) {
     scrub.end();
@@ -200,20 +384,25 @@ export function ColorField({
     onChange(next);
     store.endGesture();
     setDraft(next ?? "");
-    if (next) setHsv(hexToHsv(next));
+    if (next) {
+      lastHex.current = next;
+      setHsv(hexToHsv(next));
+    }
   }
 
   function applyHsv(next: Hsv) {
     setHsv(next);
     const hex = hsvToHex(next);
+    lastHex.current = hex;
     setDraft(hex);
     scrub.change(() => onChange(hex));
   }
 
   function onHexChange(next: string) {
     setDraft(next);
-    const normalized = normalizeHex(next);
+    const normalized = normalizeHex(next.startsWith("#") ? next : `#${next}`);
     if (!normalized) return;
+    lastHex.current = normalized;
     setHsv(hexToHsv(normalized));
     scrub.change(() => onChange(normalized));
   }
@@ -225,65 +414,54 @@ export function ColorField({
     applyHsv({ ...hsv, saturation, brightness });
   }
 
-  function pickSample(color: string) {
-    commit(color);
-  }
-
-  const quickColors = ["#f3f3f5", "#16171b", "#8eb4ff", "#f0674f", "#f2c14e", "#36b89a"];
+  const quickColors = ["#ffffff", "#16171b", "#8eb4ff", "#f0674f", "#f2c14e", "#36b89a", "#d7b07a", "#7d9a78"];
+  const swatches = [...sampler.recentColors, ...quickColors.filter((color) => !sampler.recentColors.includes(color))].slice(0, 10);
 
   return (
-    <div className="relative flex flex-col gap-2">
-      <div className="flex items-center justify-between">
-        <span className="text-xs text-muted">{label}</span>
-        {allowNone ? (
-          <button type="button" onClick={() => commit(null)} className={cx("min-h-8 rounded px-2 text-xs", value ? "text-faint hover:text-fg" : "text-fg")}>
-            None
-          </button>
-        ) : null}
-      </div>
+    <div className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
-        <button
-          type="button"
-          aria-label={`Open color picker for ${label}`}
-          aria-expanded={open}
-          onClick={() => setOpen((isOpen) => !isOpen)}
-          className="size-11 shrink-0 rounded-md ring-1 ring-inset ring-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-          style={{ background: shown }}
-        />
-        <input
-          type="text"
-          value={draft}
-          aria-label={`${label} HEX color code`}
-          placeholder="#RRGGBB"
-          maxLength={7}
-          autoCapitalize="characters"
-          autoCorrect="off"
-          spellCheck={false}
-          onChange={(event) => onHexChange(event.currentTarget.value)}
-          onBlur={() => {
-            scrub.end();
-            setDraft(value ?? "");
-          }}
-          className="h-11 min-w-0 flex-1 rounded-md bg-bg px-3 font-mono text-sm uppercase text-fg ring-1 ring-inset ring-line focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-        />
-        <button
-          type="button"
-          aria-label={sampler.active ? "Cancel color sampling" : "Sample color from artwork"}
-          title={sampler.active ? "Cancel sampling" : "Pick a color from the artwork"}
-          onClick={() => sampler.active ? sampler.cancel() : sampler.start(pickSample)}
-          className={cx("flex size-11 shrink-0 items-center justify-center rounded-md ring-1 ring-inset ring-line transition-colors", sampler.active ? "bg-accent text-bg" : "text-muted hover:bg-elevated hover:text-fg")}
-        >
-          {sampler.active ? <X className="size-4" aria-hidden="true" /> : <Pipette className="size-4" aria-hidden="true" />}
-        </button>
+        <span className="min-w-0 flex-1 truncate text-xs text-muted">{label}</span>
+        <div className={cx("flex h-9 w-40 shrink-0 items-center gap-1.5 rounded-md bg-bg pl-1 pr-0.5 ring-1 ring-inset", open ? "ring-accent" : "ring-line")}>
+          <button
+            type="button"
+            aria-label={`${open ? "Close" : "Open"} color picker for ${label}`}
+            aria-expanded={open}
+            onClick={() => setOpen((isOpen) => !isOpen)}
+            className="relative size-7 shrink-0 overflow-hidden rounded-[5px] ring-1 ring-inset ring-white/15"
+            style={{ background: none ? "transparent" : shown }}
+          >
+            {none ? <span className="absolute left-1/2 top-1/2 h-px w-9 -translate-x-1/2 -translate-y-1/2 rotate-45 bg-danger" aria-hidden="true" /> : null}
+          </button>
+          <input
+            type="text"
+            value={none ? "" : draft.replace(/^#/, "")}
+            aria-label={`${label} HEX color code`}
+            placeholder={none ? "None" : "RRGGBB"}
+            maxLength={7}
+            autoCapitalize="characters"
+            autoCorrect="off"
+            spellCheck={false}
+            onChange={(event) => onHexChange(event.currentTarget.value)}
+            onFocus={(event) => event.currentTarget.select()}
+            onBlur={() => {
+              scrub.end();
+              setDraft(value ?? "");
+            }}
+            className="h-8 min-w-0 flex-1 bg-transparent font-mono text-xs uppercase text-fg outline-none placeholder:text-faint"
+          />
+          <button
+            type="button"
+            aria-label={sampler.active ? "Cancel color sampling" : "Pick a color from the artwork"}
+            onClick={() => sampler.active ? sampler.cancel() : sampler.start((color) => commit(color))}
+            className={cx("flex size-8 shrink-0 items-center justify-center rounded-[5px]", sampler.active ? "bg-accent text-bg" : "text-faint hover:text-fg")}
+          >
+            {sampler.active ? <X className="size-3.5" aria-hidden="true" /> : <Pipette className="size-3.5" aria-hidden="true" />}
+          </button>
+        </div>
       </div>
+      {sampler.active ? <p role="status" className="text-xs text-accent">Tap the canvas to pick a color.</p> : null}
       {open ? (
-        <div className="z-40 flex w-full flex-col gap-3 rounded-lg bg-surface p-3 shadow-pop">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-medium text-fg">Color picker</span>
-            <button type="button" aria-label="Close color picker" onClick={() => setOpen(false)} className="flex size-8 items-center justify-center rounded-md text-muted hover:bg-elevated hover:text-fg">
-              <X className="size-4" aria-hidden="true" />
-            </button>
-          </div>
+        <div className="flex flex-col gap-2.5 rounded-lg bg-bg p-2.5 ring-1 ring-inset ring-line">
           <div
             role="slider"
             aria-label="Saturation and brightness"
@@ -303,44 +481,126 @@ export function ColorField({
             onPointerCancel={() => scrub.end()}
             onKeyDown={(event) => {
               const amount = event.shiftKey ? 0.1 : 0.02;
-              if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+              if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) return;
               event.preventDefault();
               const next = { ...hsv };
               if (event.key === "ArrowLeft") next.saturation = clamp(next.saturation - amount, 0, 1);
               if (event.key === "ArrowRight") next.saturation = clamp(next.saturation + amount, 0, 1);
               if (event.key === "ArrowUp") next.brightness = clamp(next.brightness + amount, 0, 1);
               if (event.key === "ArrowDown") next.brightness = clamp(next.brightness - amount, 0, 1);
-              if (event.key === "Home") next.saturation = 0;
-              if (event.key === "End") next.saturation = 1;
               applyHsv(next);
             }}
-            className="relative aspect-square w-full touch-none overflow-hidden rounded-md outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            onKeyUp={() => scrub.end()}
+            className="relative h-32 w-full touch-none overflow-hidden rounded-md outline-none focus-visible:ring-2 focus-visible:ring-accent"
             style={{ background: `linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent), hsl(${hsv.hue} 100% 50%)` }}
           >
-            <span className="pointer-events-none absolute size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_1px_4px_rgba(0,0,0,0.8)]" style={{ left: `${hsv.saturation * 100}%`, top: `${(1 - hsv.brightness) * 100}%` }} />
+            <span
+              className="pointer-events-none absolute size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.35),0_1px_3px_rgba(0,0,0,0.6)]"
+              style={{ left: `${hsv.saturation * 100}%`, top: `${(1 - hsv.brightness) * 100}%`, background: none ? "transparent" : shown }}
+            />
           </div>
-          <label className="flex flex-col gap-1 text-xs text-muted">
-            <span className="flex justify-between"><span>Hue</span><span>{Math.round(hsv.hue)}°</span></span>
-            <input type="range" min="0" max="360" value={hsv.hue} aria-label="Hue" onChange={(event) => applyHsv({ ...hsv, hue: Number(event.currentTarget.value) })} onPointerUp={() => scrub.end()} onBlur={() => scrub.end()} className="h-5 w-full accent-accent" />
-          </label>
-          <div className="flex items-center gap-2">
-            <span className="flex-1 text-xs text-muted">Pick from artwork</span>
-            <button type="button" onClick={() => sampler.active ? sampler.cancel() : sampler.start(pickSample)} className={cx("flex min-h-10 items-center gap-2 rounded-md px-3 text-xs font-medium ring-1 ring-inset ring-line", sampler.active ? "bg-accent text-bg" : "text-fg hover:bg-elevated")}>
-              {sampler.active ? <X className="size-4" aria-hidden="true" /> : <Pipette className="size-4" aria-hidden="true" />}
-              {sampler.active ? "Cancel" : "Eyedropper"}
-            </button>
+          <HueBar hue={hsv.hue} onChange={(hue) => applyHsv({ ...hsv, hue })} onEnd={() => scrub.end()} />
+          <div className="flex items-center gap-1.5 overflow-x-auto">
+            {allowNone ? (
+              <button
+                type="button"
+                aria-label="No color"
+                aria-pressed={none}
+                onClick={() => commit(null)}
+                className={cx("relative size-6 shrink-0 overflow-hidden rounded-[5px] ring-1 ring-inset", none ? "ring-accent" : "ring-line-strong")}
+              >
+                <span className="absolute left-1/2 top-1/2 h-px w-8 -translate-x-1/2 -translate-y-1/2 rotate-45 bg-danger" aria-hidden="true" />
+              </button>
+            ) : null}
+            {swatches.map((color) => (
+              <button
+                key={color}
+                type="button"
+                aria-label={`Use color ${color}`}
+                title={color}
+                onClick={() => commit(color)}
+                className={cx("size-6 shrink-0 rounded-[5px] ring-1 ring-inset", !none && color === shown ? "ring-2 ring-accent" : "ring-white/15")}
+                style={{ background: color }}
+              />
+            ))}
           </div>
-          <div className="border-t border-line pt-3">
-            <p className="mb-2 text-xs text-muted">{sampler.recentColors.length ? "Sampled from this design" : "Quick colors"}</p>
-            <div className="flex flex-wrap gap-2">
-              {[...sampler.recentColors, ...quickColors.filter((color) => !sampler.recentColors.includes(color))].map((color) => (
-                <button key={color} type="button" aria-label={`Use color ${color}`} title={color} onClick={() => commit(color)} className="size-8 rounded-md ring-1 ring-inset ring-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent" style={{ background: color }} />
-              ))}
-            </div>
-          </div>
-          {sampler.active ? <p role="status" className="text-xs leading-relaxed text-accent">Click any pixel on the canvas to use that color.</p> : null}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** Thin hue strip. A tap jumps to that hue; sideways drags follow the finger; vertical swipes scroll. */
+function HueBar({ hue, onChange, onEnd }: { hue: number; onChange: (hue: number) => void; onEnd: () => void }) {
+  const drag = useRef<{ id: number; x: number; y: number; mode: "pending" | "drag" | "ignore" } | null>(null);
+
+  function hueAt(event: PointerEvent<HTMLDivElement>) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return clamp(((event.clientX - rect.left) / Math.max(1, rect.width)) * 360, 0, 359.9);
+  }
+
+  return (
+    <div
+      role="slider"
+      tabIndex={0}
+      aria-label="Hue"
+      aria-valuemin={0}
+      aria-valuemax={360}
+      aria-valuenow={Math.round(hue)}
+      onPointerDown={(event) => {
+        const mouse = event.pointerType === "mouse";
+        drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, mode: mouse ? "drag" : "pending" };
+        if (mouse) {
+          event.currentTarget.setPointerCapture(event.pointerId);
+          onChange(hueAt(event));
+        }
+      }}
+      onPointerMove={(event) => {
+        const current = drag.current;
+        if (!current || current.id !== event.pointerId || current.mode === "ignore") return;
+        if (current.mode === "pending") {
+          const dx = event.clientX - current.x;
+          const dy = event.clientY - current.y;
+          if (Math.hypot(dx, dy) < INTENT_SLOP) return;
+          if (Math.abs(dx) <= Math.abs(dy) * 1.2) {
+            current.mode = "ignore";
+            return;
+          }
+          current.mode = "drag";
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }
+        onChange(hueAt(event));
+      }}
+      onPointerUp={(event) => {
+        const current = drag.current;
+        drag.current = null;
+        if (!current || current.id !== event.pointerId) return;
+        if (current.mode === "pending") onChange(hueAt(event));
+        if (current.mode !== "ignore") onEnd();
+      }}
+      onPointerCancel={() => {
+        drag.current = null;
+        onEnd();
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        event.preventDefault();
+        const step = event.shiftKey ? 15 : 2;
+        onChange((hue + (event.key === "ArrowRight" ? step : -step) + 360) % 360);
+      }}
+      onKeyUp={() => onEnd()}
+      className="relative flex h-6 cursor-pointer items-center outline-none focus-visible:ring-2 focus-visible:ring-accent"
+      style={{ touchAction: "pan-y" }}
+    >
+      <div
+        className="h-2.5 w-full rounded-full ring-1 ring-inset ring-black/20"
+        style={{ background: "linear-gradient(to right, #f00 0%, #ff0 17%, #0f0 33%, #0ff 50%, #00f 67%, #f0f 83%, #f00 100%)" }}
+      />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.35),0_1px_3px_rgba(0,0,0,0.6)]"
+        style={{ left: `${(hue / 360) * 100}%`, background: `hsl(${hue} 100% 50%)` }}
+      />
     </div>
   );
 }

@@ -416,6 +416,7 @@ export function EditorView() {
                         <span className="mt-0.5 block text-xs leading-snug text-muted">Group items, move them together and align them inside.</span>
                       </span>
                     </button>
+                    <p className="mt-2 px-1 text-xs leading-relaxed text-faint">Tip: long-press any element on the canvas to add it to a block.</p>
                   </div>
                 </>
               ) : null}
