@@ -1,5 +1,7 @@
+import type { FontName } from "@/studio/fonts";
+
 export type Align = "left" | "center" | "right";
-export type FontName = "Satoshi" | "Oddval";
+export type { FontName };
 export type ShapeKind = "rect" | "ellipse" | "line";
 
 export type LayerBase = {

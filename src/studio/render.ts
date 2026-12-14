@@ -16,7 +16,7 @@ function context(): CanvasRenderingContext2D | null {
 }
 
 function setFont(ctx: CanvasRenderingContext2D, layer: TextLayer) {
-  ctx.font = `${layer.weight} ${layer.size}px ${layer.font}, sans-serif`;
+  ctx.font = `${layer.weight} ${layer.size}px ${layer.font}, IRANSans, sans-serif`;
   ctx.letterSpacing = `${layer.letterSpacing}px`;
 }
 

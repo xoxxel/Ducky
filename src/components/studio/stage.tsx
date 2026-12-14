@@ -129,7 +129,7 @@ export function Stage() {
     field.style.width = `${Math.max(48, size.w * zoom)}px`;
     field.style.height = `${Math.max(24, size.h * zoom)}px`;
     field.style.transform = `translate(-50%, -50%) rotate(${layer.rotation}rad)`;
-    field.style.fontFamily = `${layer.font}, sans-serif`;
+    field.style.fontFamily = `${layer.font}, IRANSans, sans-serif`;
     field.style.fontWeight = String(layer.weight);
     field.style.fontSize = `${layer.size * zoom}px`;
     field.style.lineHeight = String(layer.lineHeight);
