@@ -18,6 +18,7 @@ import {
   type Viewport,
 } from "@/studio/geometry";
 import { readImageFile } from "@/studio/images";
+import { useColorSampler } from "@/components/studio/color-sampler";
 import { onAssets } from "@/studio/images";
 import { hitTest, measure, renderDocument } from "@/studio/render";
 import { patchLayer, useStudio } from "@/studio/store";
@@ -60,6 +61,7 @@ export function Stage() {
   const [view, setViewState] = useState<View>(viewRef.current);
   const doc = useStudio((state) => state.doc);
   const selectedId = useStudio((state) => state.selectedId);
+  const sampler = useColorSampler();
   const editing = useStudio((state) => state.editing);
   const fontsReady = useStudio((state) => state.fontsReady);
   const drawRef = useRef<() => void>(() => {});
@@ -174,7 +176,7 @@ export function Stage() {
     ctx.scale(active.zoom, active.zoom);
     const editingId = useStudio.getState().editing ? useStudio.getState().selectedId : null;
     renderDocument(ctx, current, { hideGlyphs: editingId });
-    paintSelection(ctx);
+    if (!sampler.active) paintSelection(ctx);
     ctx.restore();
     ctx.strokeStyle = "rgba(255, 255, 255, 0.1)";
     ctx.lineWidth = 1;
@@ -332,6 +334,23 @@ export function Stage() {
 
   function onPointerDown(event: React.PointerEvent<HTMLCanvasElement>) {
     if (event.button !== 0 && event.button !== 1) return;
+    if (sampler.active && event.button === 0) {
+      event.preventDefault();
+      const canvas = event.currentTarget;
+      const rect = canvas.getBoundingClientRect();
+      const x = Math.floor((event.clientX - rect.left) * (canvas.width / rect.width));
+      const y = Math.floor((event.clientY - rect.top) * (canvas.height / rect.height));
+      try {
+        const pixel = canvas.getContext("2d")?.getImageData(x, y, 1, 1).data;
+        if (!pixel || pixel[3] === 0) return;
+        const color = `#${[pixel[0], pixel[1], pixel[2]].map((channel) => channel!.toString(16).padStart(2, "0")).join("")}`;
+        sampler.pick(color);
+      } catch {
+        useStudio.getState().showToast("Couldn’t sample that pixel.");
+        sampler.cancel();
+      }
+      return;
+    }
     event.currentTarget.setPointerCapture(event.pointerId);
     const screen = screenFromEvent(event);
     pointers.current.set(event.pointerId, screen);
@@ -393,7 +412,7 @@ export function Stage() {
     }
     const drag = dragRef.current;
     if (!drag) {
-      if (hostRef.current) hostRef.current.style.cursor = cursorFor(screen);
+      if (hostRef.current) hostRef.current.style.cursor = sampler.active ? "crosshair" : cursorFor(screen);
       return;
     }
     const current = useStudio.getState().doc;
