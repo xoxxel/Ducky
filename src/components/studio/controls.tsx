@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Pipette, X } from "lucide-react";
 import { useColorSampler } from "@/components/studio/color-sampler";
 import { useStudio } from "@/studio/store";
@@ -60,6 +60,37 @@ export function IconButton({
   );
 }
 
+type SliderDrag = {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  startValue: number;
+  width: number;
+  /** pending: finger is down but we don't know yet whether it's a scroll or a slide. */
+  mode: "pending" | "drag" | "ignore";
+};
+
+/** Movement (px) before we decide whether a touch is a scroll or a slide. */
+const INTENT_SLOP = 8;
+
+function decimalsOf(step: number): number {
+  const text = String(step);
+  const dot = text.indexOf(".");
+  return dot < 0 ? 0 : text.length - dot - 1;
+}
+
+function snapValue(value: number, min: number, max: number, step: number): number {
+  const clamped = Math.min(max, Math.max(min, value));
+  const snapped = Math.round((clamped - min) / step) * step + min;
+  return Number(Math.min(max, Math.max(min, snapped)).toFixed(decimalsOf(step)));
+}
+
+/**
+ * Touch-safe slider. On touch, nothing changes when the finger lands: the slider only takes over
+ * once the finger clearly moves sideways, and it moves the value relative to where the drag began
+ * (no jump to the touch point). Vertical movement is left to the panel so it scrolls normally.
+ * With a mouse it behaves like a regular slider. Tap the value to type an exact number.
+ */
 export function SliderField({
   label,
   value,
@@ -78,29 +109,171 @@ export function SliderField({
   format?: (value: number) => string;
 }) {
   const scrub = useScrub();
-  const shown = format ? format(value) : String(Math.round(value));
+  const trackRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<SliderDrag | null>(null);
+  const [active, setActive] = useState(false);
+  const [typing, setTyping] = useState(false);
+  const safe = Number.isFinite(value) ? value : min;
+  const shown = format ? format(safe) : String(Math.round(safe));
+  const percent = shown.trim().endsWith("%");
+  const ratio = max > min ? (Math.min(max, Math.max(min, safe)) - min) / (max - min) : 0;
+
+  function apply(next: number) {
+    const snapped = snapValue(next, min, max, step);
+    scrub.change(() => onChange(snapped));
+  }
+
+  function valueAt(clientX: number): number {
+    const rect = trackRef.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0) return safe;
+    return min + ((clientX - rect.left) / rect.width) * (max - min);
+  }
+
+  function onPointerDown(event: PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
+    const width = trackRef.current?.getBoundingClientRect().width ?? 1;
+    const mouse = event.pointerType === "mouse";
+    dragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      startValue: safe,
+      width: Math.max(1, width),
+      mode: mouse ? "drag" : "pending",
+    };
+    if (mouse) {
+      event.preventDefault();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      event.currentTarget.focus();
+      setActive(true);
+      apply(valueAt(event.clientX));
+    }
+  }
+
+  function onPointerMove(event: PointerEvent<HTMLDivElement>) {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId || drag.mode === "ignore") return;
+    const dx = event.clientX - drag.startX;
+    const dy = event.clientY - drag.startY;
+    if (drag.mode === "pending") {
+      if (Math.hypot(dx, dy) < INTENT_SLOP) return;
+      if (Math.abs(dx) <= Math.abs(dy) * 1.2) {
+        // Mostly vertical: this is a scroll, stay out of the way.
+        drag.mode = "ignore";
+        return;
+      }
+      drag.mode = "drag";
+      event.currentTarget.setPointerCapture(event.pointerId);
+      setActive(true);
+    }
+    if (event.pointerType === "mouse") {
+      apply(valueAt(event.clientX));
+      return;
+    }
+    apply(drag.startValue + (dx / drag.width) * (max - min));
+  }
+
+  function finish(event: PointerEvent<HTMLDivElement>, cancelled: boolean) {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    setActive(false);
+    if (drag.mode !== "drag") return;
+    if (cancelled) scrub.change(() => onChange(drag.startValue));
+    scrub.end();
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const big = Math.max(step, (max - min) / 10);
+    const delta =
+      event.key === "ArrowRight" || event.key === "ArrowUp"
+        ? event.shiftKey ? big : step
+        : event.key === "ArrowLeft" || event.key === "ArrowDown"
+          ? event.shiftKey ? -big : -step
+          : event.key === "PageUp"
+            ? big
+            : event.key === "PageDown"
+              ? -big
+              : null;
+    if (event.key === "Home" || event.key === "End") {
+      event.preventDefault();
+      apply(event.key === "Home" ? min : max);
+      return;
+    }
+    if (delta === null) return;
+    event.preventDefault();
+    apply(safe + delta);
+  }
+
+  function commitTyped(text: string) {
+    setTyping(false);
+    const parsed = Number(text.replace(/[^0-9.+-]/g, ""));
+    if (text.trim() === "" || !Number.isFinite(parsed)) return;
+    apply(percent ? parsed / 100 : parsed);
+    scrub.end();
+  }
+
   return (
-    <label className="flex flex-col gap-1">
-      <span className="flex items-center justify-between text-xs text-muted">
+    <div className="flex flex-col gap-1">
+      <span className="flex min-h-7 items-center justify-between text-xs text-muted">
         <span>{label}</span>
-        <span className="tabular-nums text-fg">{shown}</span>
+        {typing ? (
+          <input
+            autoFocus
+            inputMode="decimal"
+            aria-label={`${label} value`}
+            defaultValue={percent ? String(Math.round(safe * 100)) : shown.replace(/[^0-9.+-]/g, "")}
+            onFocus={(event) => event.currentTarget.select()}
+            onBlur={(event) => commitTyped(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") event.currentTarget.blur();
+              if (event.key === "Escape") setTyping(false);
+            }}
+            className="h-7 w-20 rounded-md bg-bg px-2 text-right text-xs tabular-nums text-fg ring-1 ring-inset ring-accent"
+          />
+        ) : (
+          <button
+            type="button"
+            aria-label={`${label}: ${shown}. Tap to type a value`}
+            onClick={() => setTyping(true)}
+            className="-mr-1 min-h-7 rounded-md px-1.5 tabular-nums text-fg underline decoration-line-strong decoration-dotted underline-offset-4 hover:bg-elevated"
+          >
+            {shown}
+          </button>
+        )}
       </span>
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={Number.isFinite(value) ? value : min}
+      <div
+        role="slider"
+        tabIndex={0}
         aria-label={label}
-        onInput={(event) => {
-          const next = Number(event.currentTarget.value);
-          scrub.change(() => onChange(next));
-        }}
-        onPointerUp={() => scrub.end()}
-        onBlur={() => scrub.end()}
+        aria-valuemin={min}
+        aria-valuemax={max}
+        aria-valuenow={safe}
+        aria-valuetext={shown}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={(event) => finish(event, false)}
+        onPointerCancel={(event) => finish(event, true)}
+        onLostPointerCapture={(event) => finish(event, false)}
+        onKeyDown={onKeyDown}
         onKeyUp={() => scrub.end()}
-      />
-    </label>
+        onBlur={() => scrub.end()}
+        className="group relative flex h-9 cursor-pointer select-none items-center outline-none"
+        style={{ touchAction: "pan-y" }}
+      >
+        <div ref={trackRef} className="relative h-0.5 w-full rounded-full bg-line-strong">
+          <div className="absolute inset-y-0 left-0 rounded-full bg-muted/60" style={{ width: `${ratio * 100}%` }} />
+          <span
+            aria-hidden="true"
+            className={cx(
+              "absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-bg bg-fg shadow-ring transition-transform duration-100 group-focus-visible:ring-2 group-focus-visible:ring-accent",
+              active && "scale-125 ring-2 ring-accent",
+            )}
+            style={{ left: `${ratio * 100}%` }}
+          />
+        </div>
+      </div>
+    </div>
   );
 }
 
