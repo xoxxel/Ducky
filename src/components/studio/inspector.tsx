@@ -516,6 +516,14 @@ function ImageInspector({ layer }: { layer: Extract<Layer, { type: "image" }> })
       >
         Replace image
       </button>
+      {/^data:image\/svg\+xml[;,]/i.test(layer.src) ? (
+        <ColorField label="SVG color" value={layer.tint ?? "#202124"} onChange={(tint) => {
+          if (!tint) return;
+          live(layer.id, (item) => {
+            if (item.type === "image") item.tint = tint;
+          });
+        }} />
+      ) : null}
       <SliderField label="Width" min={24} max={2400} value={layer.width} onChange={(width) => live(layer.id, (item) => {
         if (item.type === "image") item.width = width;
       })} />

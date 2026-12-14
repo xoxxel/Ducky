@@ -52,6 +52,7 @@ export type ImageLayer = LayerBase & {
   src: string;
   width: number;
   radius: number;
+  tint?: string;
 };
 
 export type Layer = TextLayer | ShapeLayer | ImageLayer;

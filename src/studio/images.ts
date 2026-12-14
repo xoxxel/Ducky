@@ -39,12 +39,67 @@ export function whenDecoded(src: string): Promise<void> {
   });
 }
 
+export function tintSvgSource(src: string, color?: string): string {
+  if (!color || !/^#[\da-f]{6}$/i.test(color) || !/^data:image\/svg\+xml[;,]/i.test(src)) return src;
+  const comma = src.indexOf(",");
+  if (comma < 0) return src;
+  const metadata = src.slice(0, comma);
+  const payload = src.slice(comma + 1);
+  let svg: string;
+  try {
+    if (/;base64/i.test(metadata)) {
+      const binary = atob(payload);
+      const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+      svg = new TextDecoder().decode(bytes);
+    } else {
+      svg = decodeURIComponent(payload);
+    }
+  } catch {
+    return src;
+  }
+
+  const recolorAttribute = (attribute: string) => attribute.replace(
+    /\b(fill|stroke)\s*=\s*(["'])(.*?)\2/gi,
+    (match, property: string, quote: string, existing: string) =>
+      existing.trim().toLowerCase() === "none" || existing.trim().startsWith("url(")
+        ? match
+        : `${property}=${quote}${color}${quote}`,
+  );
+  let rootFound = false;
+  svg = svg.replace(/<([a-z][\w:-]*)(\s[^<>]*?)?>/gi, (tag, name: string, attributes = "") => {
+    if (name.toLowerCase() === "style") return tag;
+    let nextAttributes = recolorAttribute(attributes);
+    if (name.toLowerCase() === "svg") {
+      rootFound = true;
+      if (!/\bfill\s*=/i.test(nextAttributes)) nextAttributes += ` fill="${color}"`;
+    }
+    nextAttributes = nextAttributes.replace(/\bstyle\s*=\s*(["'])(.*?)\1/i, (_match, quote: string, style: string) => {
+      const nextStyle = style.replace(/(fill|stroke)\s*:\s*([^;!]+)(\s*!important)?/gi, (_declaration, property: string, existing: string, important = "") =>
+        existing.trim().toLowerCase() === "none" || existing.trim().startsWith("url(")
+          ? `${property}: ${existing}${important}`
+          : `${property}: ${color}${important}`,
+      );
+      return `style=${quote}${nextStyle}${quote}`;
+    });
+    return `<${name}${nextAttributes}>`;
+  });
+  if (!rootFound) return src;
+  const bytes = new TextEncoder().encode(svg);
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return `data:image/svg+xml;base64,${btoa(binary)}`;
+}
+
 export function readImageFile(file: File, maxEdge = 1800): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(reader.error ?? new Error("Could not read that image"));
     reader.onload = () => {
       const source = String(reader.result ?? "");
+      if (file.type.toLowerCase() === "image/svg+xml" || file.name.toLowerCase().endsWith(".svg")) {
+        resolve(source);
+        return;
+      }
       const image = new Image();
       image.onload = () => {
         const edge = Math.max(image.width, image.height) || 1;
