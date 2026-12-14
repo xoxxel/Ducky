@@ -55,7 +55,24 @@ export type ImageLayer = LayerBase & {
   tint?: string;
 };
 
-export type Layer = TextLayer | ShapeLayer | ImageLayer;
+export type ChildLayer = TextLayer | ShapeLayer | ImageLayer;
+
+export type GroupDirection = "column" | "row";
+export type GroupAlign = "start" | "center" | "end";
+
+/** A block: an auto-layout container that stacks its items and moves them together. */
+export type GroupLayer = LayerBase & {
+  type: "group";
+  direction: GroupDirection;
+  align: GroupAlign;
+  gap: number;
+  padding: number;
+  fill: string | null;
+  radius: number;
+  children: ChildLayer[];
+};
+
+export type Layer = ChildLayer | GroupLayer;
 
 export type Background = {
   kind: "solid" | "blend";

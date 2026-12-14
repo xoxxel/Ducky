@@ -3,10 +3,22 @@ import { formatById } from "@/studio/formats";
 import { FONT_FAMILIES, fontOptionFor } from "@/studio/fonts";
 import { idbAll, idbDelete, idbPut } from "@/studio/idb";
 import { isLight, uid } from "@/studio/palette";
-import { measure } from "@/studio/render";
-import { renderThumb } from "@/studio/render";
+import { groupLayout, measure, renderThumb } from "@/studio/render";
 import { templateById } from "@/studio/templates";
-import type { AlignEdge, DesignDoc, FontName, Layer, ProjectRecord, ShapeKind, TextLayer } from "@/studio/types";
+import type {
+  AlignEdge,
+  ChildLayer,
+  DesignDoc,
+  FontName,
+  GroupAlign,
+  GroupLayer,
+  ImageLayer,
+  Layer,
+  ProjectRecord,
+  ShapeKind,
+  ShapeLayer,
+  TextLayer,
+} from "@/studio/types";
 
 export type Sheet = "none" | "layers" | "inspect";
 
@@ -44,6 +56,14 @@ type StudioState = {
   addText: () => void;
   addShape: (shape: ShapeKind) => void;
   addImage: (src: string) => void;
+  addGroup: () => void;
+  wrapInGroup: (id: string) => void;
+  ungroup: (id: string) => void;
+  addToGroup: (groupId: string, kind: "text" | ShapeKind) => void;
+  addImageToGroup: (groupId: string, src: string) => void;
+  moveIntoGroup: (layerId: string, groupId: string) => void;
+  moveOutOfGroup: (childId: string) => void;
+  setGroupAlign: (groupId: string, align: GroupAlign) => void;
   replaceImage: (src: string) => void;
   setBackgroundImage: (src: string | null) => void;
   deleteSelected: () => void;
@@ -62,12 +82,72 @@ const HISTORY_LIMIT = 35;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
+export function cloneLayer<T extends Layer>(layer: T): T {
+  if (layer.type === "group") return { ...layer, children: layer.children.map((child) => ({ ...child })) };
+  return { ...layer };
+}
+
+/** Deep copy with fresh ids for the layer and anything inside it. */
+function reId<T extends Layer>(layer: T): T {
+  const copy = cloneLayer(layer);
+  copy.id = uid();
+  if (copy.type === "group") copy.children = copy.children.map((child) => ({ ...child, id: uid() }));
+  return copy;
+}
+
 function cloneDoc(doc: DesignDoc): DesignDoc {
   return {
     ...doc,
     background: { ...doc.background },
-    layers: doc.layers.map((layer) => ({ ...layer })),
+    layers: doc.layers.map((layer) => cloneLayer(layer)),
   };
+}
+
+export type Found = { layer: Layer; parent: GroupLayer | null; index: number };
+
+/** Finds a layer anywhere in the document, including items inside blocks. */
+export function findLayer(doc: DesignDoc | null | undefined, id: string | null | undefined): Found | null {
+  if (!doc || !id) return null;
+  for (let index = 0; index < doc.layers.length; index += 1) {
+    const layer = doc.layers[index]!;
+    if (layer.id === id) return { layer, parent: null, index };
+    if (layer.type === "group") {
+      const childIndex = layer.children.findIndex((child) => child.id === id);
+      if (childIndex >= 0) return { layer: layer.children[childIndex]!, parent: layer, index: childIndex };
+    }
+  }
+  return null;
+}
+
+function allLayers(doc: DesignDoc): Layer[] {
+  return doc.layers.flatMap((layer) => (layer.type === "group" ? [layer, ...layer.children] : [layer]));
+}
+
+/** Where an item inside a block currently sits on the canvas. */
+export function childWorld(group: GroupLayer, childId: string): { x: number; y: number; rotation: number } | null {
+  const item = groupLayout(group).items.find((entry) => entry.layer.id === childId);
+  if (!item) return null;
+  const c = Math.cos(group.rotation);
+  const s = Math.sin(group.rotation);
+  return {
+    x: group.x + item.x * c - item.y * s,
+    y: group.y + item.x * s + item.y * c,
+    rotation: group.rotation + item.layer.rotation,
+  };
+}
+
+function scaleChild(layer: ChildLayer, factor: number) {
+  if (layer.type === "text") {
+    layer.size = Math.max(8, Math.round(layer.size * factor));
+    layer.maxWidth *= factor;
+    layer.padX *= factor;
+    layer.padY *= factor;
+  } else if (layer.type === "shape") {
+    layer.width *= factor;
+    layer.height *= factor;
+  } else {
+    layer.width *= factor;
+  }
 }
 
 function strip(record: ProjectRecord): DesignDoc {
@@ -76,7 +156,7 @@ function strip(record: ProjectRecord): DesignDoc {
 }
 
 function nextName(doc: DesignDoc, base: string): string {
-  const count = doc.layers.filter((layer) => layer.name === base || layer.name.startsWith(`${base} `)).length;
+  const count = allLayers(doc).filter((layer) => layer.name === base || layer.name.startsWith(`${base} `)).length;
   return count === 0 ? base : `${base} ${count + 1}`;
 }
 
@@ -96,6 +176,64 @@ function baseLayer(doc: DesignDoc, name: string) {
 
 function ink(doc: DesignDoc): string {
   return isLight(doc.background.color) ? "#1c1b19" : "#f4f4f5";
+}
+
+function makeText(doc: DesignDoc, scale = 0.078): TextLayer {
+  return {
+    ...baseLayer(doc, nextName(doc, "Text")),
+    type: "text",
+    text: "Add a headline",
+    font: "Oddval",
+    weight: 600,
+    size: Math.round(Math.min(doc.width, doc.height) * scale),
+    lineHeight: 1.05,
+    letterSpacing: 0,
+    align: "center",
+    color: ink(doc),
+    bg: null,
+    padX: 0,
+    padY: 0,
+    radius: 12,
+    strokeWidth: 0,
+    stroke: "#111111",
+    fixedWidth: false,
+    maxWidth: Math.round(doc.width * 0.78),
+  };
+}
+
+function makeShape(doc: DesignDoc, shape: ShapeKind, scale = 1): ShapeLayer {
+  const light = isLight(doc.background.color);
+  const fill = light ? "#1c1b19" : "#2c2e36";
+  const width = Math.round(doc.width * scale * (shape === "line" ? 0.42 : shape === "ellipse" ? 0.34 : 0.62));
+  const height =
+    shape === "line" ? Math.max(4, Math.round(doc.width * 0.006)) : Math.round(doc.height * scale * (shape === "ellipse" ? 0.28 : 0.16));
+  const name = shape === "ellipse" ? "Circle" : shape === "line" ? "Line" : "Rectangle";
+  return {
+    ...baseLayer(doc, nextName(doc, name)),
+    type: "shape",
+    shape,
+    width,
+    height: shape === "ellipse" ? width : height,
+    radius: 0,
+    fill,
+    strokeWidth: 0,
+    stroke: light ? "#1c1b19" : "#f4f4f5",
+  };
+}
+
+function makeImage(doc: DesignDoc, src: string, scale = 0.62): ImageLayer {
+  return {
+    ...baseLayer(doc, nextName(doc, "Image")),
+    type: "image",
+    src,
+    width: Math.round(doc.width * scale),
+    radius: 0,
+  };
+}
+
+/** An item inside a block is positioned by the block, so its own x/y stay at zero. */
+function asChild<T extends ChildLayer>(layer: T): T {
+  return { ...layer, x: 0, y: 0 };
 }
 
 function mergeProjects(fromDb: ProjectRecord[], memory: ProjectRecord[]): ProjectRecord[] {
@@ -239,7 +377,7 @@ export const useStudio = create<StudioState>((set, get) => {
         title: template.name,
         createdAt: now,
         updatedAt: now,
-        layers: source.layers.map((layer) => ({ ...layer, id: uid() })),
+        layers: source.layers.map((layer) => reId(layer)),
       };
       set({
         doc,
@@ -290,7 +428,7 @@ export const useStudio = create<StudioState>((set, get) => {
         title: `Copy of ${source.title}`.slice(0, 80),
         createdAt: now,
         updatedAt: now,
-        layers: source.layers.map((layer) => ({ ...layer, id: uid() })),
+        layers: source.layers.map((layer) => reId(layer)),
       };
       await persist(doc);
       get().showToast("Duplicate saved");
@@ -322,7 +460,7 @@ export const useStudio = create<StudioState>((set, get) => {
       const previous = state.past[state.past.length - 1];
       if (!previous) return;
       const doc = JSON.parse(previous) as DesignDoc;
-      const selectedId = doc.layers.some((layer) => layer.id === state.selectedId) ? state.selectedId : null;
+      const selectedId = findLayer(doc, state.selectedId) ? state.selectedId : null;
       set({
         doc,
         past: state.past.slice(0, -1),
@@ -340,7 +478,7 @@ export const useStudio = create<StudioState>((set, get) => {
       const next = state.future[0];
       if (!next) return;
       const doc = JSON.parse(next) as DesignDoc;
-      const selectedId = doc.layers.some((layer) => layer.id === state.selectedId) ? state.selectedId : null;
+      const selectedId = findLayer(doc, state.selectedId) ? state.selectedId : null;
       set({
         doc,
         future: state.future.slice(1),
@@ -377,7 +515,11 @@ export const useStudio = create<StudioState>((set, get) => {
     startEditing: () => {
       const desktop = typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches;
       const layer = get().doc?.layers.find((item) => item.id === get().selectedId);
-      if (!layer || layer.type !== "text") return;
+      if (!layer || layer.type !== "text") {
+        const found = findLayer(get().doc, get().selectedId);
+        if (found?.parent && found.layer.type === "text") set({ editing: false, sheet: "inspect" });
+        return;
+      }
       set({ editing: desktop, sheet: desktop ? get().sheet : "inspect" });
     },
 
@@ -386,27 +528,7 @@ export const useStudio = create<StudioState>((set, get) => {
     addText: () => {
       const doc = get().doc;
       if (!doc) return;
-      const size = Math.round(Math.min(doc.width, doc.height) * 0.078);
-      const layer: TextLayer = {
-        ...baseLayer(doc, nextName(doc, "Text")),
-        type: "text",
-        text: "Add a headline",
-        font: "Oddval",
-        weight: 600,
-        size,
-        lineHeight: 1.05,
-        letterSpacing: 0,
-        align: "center",
-        color: ink(doc),
-        bg: null,
-        padX: 0,
-        padY: 0,
-        radius: 12,
-        strokeWidth: 0,
-        stroke: "#111111",
-        fixedWidth: false,
-        maxWidth: Math.round(doc.width * 0.78),
-      };
+      const layer = makeText(doc);
       commit((draft) => {
         draft.layers.push(layer);
       }, true);
@@ -417,23 +539,7 @@ export const useStudio = create<StudioState>((set, get) => {
     addShape: (shape) => {
       const doc = get().doc;
       if (!doc) return;
-      const light = isLight(doc.background.color);
-      const fill = light ? "#1c1b19" : "#2c2e36";
-      const width = shape === "line" ? Math.round(doc.width * 0.42) : Math.round(doc.width * (shape === "ellipse" ? 0.34 : 0.62));
-      const height =
-        shape === "line" ? Math.max(4, Math.round(doc.width * 0.006)) : Math.round(doc.height * (shape === "ellipse" ? 0.28 : 0.16));
-      const name = shape === "ellipse" ? "Circle" : shape === "line" ? "Line" : "Rectangle";
-      const layer: Layer = {
-        ...baseLayer(doc, nextName(doc, name)),
-        type: "shape",
-        shape,
-        width,
-        height: shape === "ellipse" ? width : height,
-        radius: 0,
-        fill,
-        strokeWidth: 0,
-        stroke: light ? "#1c1b19" : "#f4f4f5",
-      };
+      const layer = makeShape(doc, shape);
       commit((draft) => {
         draft.layers.push(layer);
       }, true);
@@ -443,24 +549,162 @@ export const useStudio = create<StudioState>((set, get) => {
     addImage: (src) => {
       const doc = get().doc;
       if (!doc) return;
-      const layer: Layer = {
-        ...baseLayer(doc, nextName(doc, "Image")),
-        type: "image",
-        src,
-        width: Math.round(doc.width * 0.62),
-        radius: 0,
-      };
+      const layer = makeImage(doc, src);
       commit((draft) => {
         draft.layers.push(layer);
       }, true);
       set({ selectedId: layer.id, editing: false, sheet: "none" });
     },
 
+    addGroup: () => {
+      const doc = get().doc;
+      if (!doc) return;
+      const unit = Math.min(doc.width, doc.height);
+      const group: GroupLayer = {
+        ...baseLayer(doc, nextName(doc, "Block")),
+        type: "group",
+        direction: "column",
+        align: "center",
+        gap: Math.round(unit * 0.022),
+        padding: Math.round(unit * 0.04),
+        fill: null,
+        radius: Math.round(unit * 0.03),
+        children: [],
+      };
+      const title = asChild({ ...makeText(doc, 0.064), name: "Title", text: "Block title" });
+      group.children.push(title);
+      const note = asChild({
+        ...makeText(doc, 0.034),
+        name: "Subtitle",
+        text: "Add items and align them together",
+        font: "Satoshi" as const,
+        weight: 400,
+        lineHeight: 1.3,
+      });
+      group.children.push(note);
+      commit((draft) => {
+        draft.layers.push(group);
+      }, true);
+      set({ selectedId: group.id, editing: false, sheet: "inspect" });
+    },
+
+    wrapInGroup: (id) => {
+      const doc = get().doc;
+      const found = findLayer(doc, id);
+      if (!doc || !found || found.parent || found.layer.type === "group") return;
+      const source = found.layer;
+      const unit = Math.min(doc.width, doc.height);
+      const group: GroupLayer = {
+        ...baseLayer(doc, nextName(doc, "Block")),
+        x: source.x,
+        y: source.y,
+        type: "group",
+        direction: "column",
+        align: "center",
+        gap: Math.round(unit * 0.022),
+        padding: 0,
+        fill: null,
+        radius: Math.round(unit * 0.03),
+        children: [asChild(source as ChildLayer)],
+      };
+      commit((draft) => {
+        const index = draft.layers.findIndex((layer) => layer.id === id);
+        if (index >= 0) draft.layers.splice(index, 1, group);
+      }, true);
+      set({ selectedId: group.id, editing: false });
+      get().showToast("Block created — add more items from Edit");
+    },
+
+    ungroup: (id) => {
+      const doc = get().doc;
+      const found = findLayer(doc, id);
+      if (!doc || !found || found.layer.type !== "group") return;
+      const group = found.layer;
+      const placed: Layer[] = group.children.map((child) => {
+        const world = childWorld(group, child.id);
+        return { ...child, x: world?.x ?? group.x, y: world?.y ?? group.y, rotation: world?.rotation ?? child.rotation };
+      });
+      commit((draft) => {
+        const index = draft.layers.findIndex((layer) => layer.id === id);
+        if (index >= 0) draft.layers.splice(index, 1, ...placed);
+      }, true);
+      set({ selectedId: placed[0]?.id ?? null, editing: false });
+    },
+
+    addToGroup: (groupId, kind) => {
+      const doc = get().doc;
+      if (!doc) return;
+      const child = kind === "text" ? makeText(doc, 0.05) : makeShape(doc, kind, 0.5);
+      commit((draft) => {
+        const group = draft.layers.find((layer) => layer.id === groupId);
+        if (group?.type === "group") group.children.push(asChild(child));
+      }, true);
+      set({ selectedId: child.id, editing: false });
+    },
+
+    addImageToGroup: (groupId, src) => {
+      const doc = get().doc;
+      if (!doc) return;
+      const child = makeImage(doc, src, 0.4);
+      commit((draft) => {
+        const group = draft.layers.find((layer) => layer.id === groupId);
+        if (group?.type === "group") group.children.push(asChild(child));
+      }, true);
+      set({ selectedId: child.id, editing: false });
+    },
+
+    moveIntoGroup: (layerId, groupId) => {
+      commit((draft) => {
+        const index = draft.layers.findIndex((layer) => layer.id === layerId);
+        const group = draft.layers.find((layer) => layer.id === groupId);
+        const layer = draft.layers[index];
+        if (index < 0 || !layer || layer.type === "group" || group?.type !== "group") return;
+        draft.layers.splice(index, 1);
+        group.children.push(asChild(layer));
+      }, true);
+    },
+
+    moveOutOfGroup: (childId) => {
+      const doc = get().doc;
+      const found = findLayer(doc, childId);
+      if (!doc || !found?.parent) return;
+      const parent = found.parent;
+      const world = childWorld(parent, childId);
+      const unit = Math.min(doc.width, doc.height) * 0.03;
+      commit((draft) => {
+        const group = draft.layers.find((layer) => layer.id === parent.id);
+        if (group?.type !== "group") return;
+        const child = group.children.find((item) => item.id === childId);
+        if (!child) return;
+        group.children = group.children.filter((item) => item.id !== childId);
+        const index = draft.layers.indexOf(group);
+        draft.layers.splice(index + 1, 0, {
+          ...child,
+          x: Math.round(world?.x ?? group.x) + (world ? 0 : unit),
+          y: Math.round(world?.y ?? group.y) + (world ? 0 : unit),
+          rotation: world?.rotation ?? child.rotation,
+        });
+      }, true);
+      set({ selectedId: childId, editing: false });
+    },
+
+    setGroupAlign: (groupId, align) => {
+      const textAlign = align === "start" ? "left" : align === "end" ? "right" : "center";
+      commit((draft) => {
+        const group = draft.layers.find((layer) => layer.id === groupId);
+        if (group?.type !== "group") return;
+        group.align = align;
+        if (group.direction === "column") {
+          for (const child of group.children) if (child.type === "text") child.align = textAlign;
+        }
+      }, true);
+    },
+
     replaceImage: (src) => {
       const id = get().selectedId;
       if (!id) return;
       commit((draft) => {
-        const layer = draft.layers.find((item) => item.id === id);
+        const layer = findLayer(draft, id)?.layer;
         if (layer && layer.type === "image") layer.src = src;
       }, true);
     },
@@ -474,19 +718,36 @@ export const useStudio = create<StudioState>((set, get) => {
     deleteSelected: () => {
       const id = get().selectedId;
       if (!id) return;
+      const parent = findLayer(get().doc, id)?.parent ?? null;
       commit((draft) => {
         draft.layers = draft.layers.filter((layer) => layer.id !== id);
+        for (const layer of draft.layers) {
+          if (layer.type === "group") layer.children = layer.children.filter((child) => child.id !== id);
+        }
       }, true);
-      set({ selectedId: null, editing: false });
+      set({ selectedId: parent ? parent.id : null, editing: false });
     },
 
     duplicateSelected: () => {
       const id = get().selectedId;
       const doc = get().doc;
       if (!id || !doc) return;
-      const source = doc.layers.find((layer) => layer.id === id);
-      if (!source) return;
-      const copy: Layer = { ...source, id: uid(), name: nextName(doc, source.name), x: source.x + 28, y: source.y + 28 };
+      const found = findLayer(doc, id);
+      if (!found) return;
+      const source = found.layer;
+      if (found.parent) {
+        const parentId = found.parent.id;
+        const copy: ChildLayer = { ...(source as ChildLayer), id: uid(), name: nextName(doc, source.name) };
+        commit((draft) => {
+          const group = draft.layers.find((layer) => layer.id === parentId);
+          if (group?.type !== "group") return;
+          const index = group.children.findIndex((child) => child.id === id);
+          group.children.splice(index + 1, 0, copy);
+        }, true);
+        set({ selectedId: copy.id, editing: false });
+        return;
+      }
+      const copy: Layer = { ...reId(source), name: nextName(doc, source.name), x: source.x + 28, y: source.y + 28 };
       commit((draft) => {
         draft.layers.push(copy);
       }, true);
@@ -495,31 +756,34 @@ export const useStudio = create<StudioState>((set, get) => {
 
     reorder: (id, direction) => {
       commit((draft) => {
-        const index = draft.layers.findIndex((layer) => layer.id === id);
+        const found = findLayer(draft, id);
+        if (!found) return;
+        const list: Layer[] = found.parent ? found.parent.children : draft.layers;
+        const index = found.index;
         const next = index + direction;
-        if (index < 0 || next < 0 || next >= draft.layers.length) return;
-        const [layer] = draft.layers.splice(index, 1);
-        if (layer) draft.layers.splice(next, 0, layer);
+        if (next < 0 || next >= list.length) return;
+        const [layer] = list.splice(index, 1);
+        if (layer) list.splice(next, 0, layer);
       }, true);
     },
 
     toggleLock: (id) => {
       commit((draft) => {
-        const layer = draft.layers.find((item) => item.id === id);
+        const layer = findLayer(draft, id)?.layer;
         if (layer) layer.locked = !layer.locked;
       }, true);
     },
 
     toggleHide: (id) => {
       commit((draft) => {
-        const layer = draft.layers.find((item) => item.id === id);
+        const layer = findLayer(draft, id)?.layer;
         if (layer) layer.hidden = !layer.hidden;
       }, true);
     },
 
     renameLayer: (id, name, history = false) => {
       commit((draft) => {
-        const layer = draft.layers.find((item) => item.id === id);
+        const layer = findLayer(draft, id)?.layer;
         if (layer) layer.name = name.slice(0, 48);
       }, history);
     },
@@ -570,6 +834,11 @@ export const useStudio = create<StudioState>((set, get) => {
           } else if (layer.type === "shape") {
             layer.width *= sx;
             layer.height *= sy;
+          } else if (layer.type === "group") {
+            layer.gap *= uniform;
+            layer.padding *= uniform;
+            layer.radius *= uniform;
+            for (const child of layer.children) scaleChild(child, uniform);
           } else {
             layer.width *= sx;
           }
@@ -590,13 +859,12 @@ export const useStudio = create<StudioState>((set, get) => {
 
 export function selectedLayer(): Layer | null {
   const { doc, selectedId } = useStudio.getState();
-  if (!doc || !selectedId) return null;
-  return doc.layers.find((layer) => layer.id === selectedId) ?? null;
+  return findLayer(doc, selectedId)?.layer ?? null;
 }
 
 export function patchLayer(id: string, fn: (layer: Layer) => void, history = false) {
   useStudio.getState().patchDoc((doc) => {
-    const layer = doc.layers.find((item) => item.id === id);
+    const layer = findLayer(doc, id)?.layer;
     if (layer) fn(layer);
   }, history);
 }

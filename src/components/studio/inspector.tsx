@@ -10,20 +10,39 @@ import {
   AlignVerticalJustifyCenter,
   AlignVerticalJustifyEnd,
   AlignVerticalJustifyStart,
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  AlignEndHorizontal,
+  AlignEndVertical,
+  AlignStartHorizontal,
+  AlignStartVertical,
+  ArrowDown,
+  ArrowUp,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Circle,
   Copy,
+  Group,
+  Image as ImageIcon,
   Lock,
   LockOpen,
+  LogOut,
+  Minus,
+  Plus,
+  Square,
   Trash2,
+  Type,
+  Ungroup,
 } from "lucide-react";
 import { ColorField, FieldLabel, IconButton, NumberField, Segmented, SliderField, cx, useScrub } from "@/components/studio/controls";
 import { useImageRequest } from "@/components/studio/image-request";
 import { FORMATS } from "@/studio/formats";
 import { FONT_FAMILIES, fontOptionFor } from "@/studio/fonts";
 import { degreesToRadians, normalizeDegrees } from "@/studio/geometry";
-import { patchLayer, setFontFamily, useStudio } from "@/studio/store";
-import type { Align, Layer, ShapeKind } from "@/studio/types";
+import { findLayer, patchLayer, setFontFamily, useStudio } from "@/studio/store";
+import type { Align, GroupAlign, GroupLayer, Layer, ShapeKind } from "@/studio/types";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -41,7 +60,9 @@ function live(id: string, fn: (layer: Layer) => void) {
 export function Inspector() {
   const doc = useStudio((state) => state.doc);
   const selectedId = useStudio((state) => state.selectedId);
-  const layer = doc?.layers.find((item) => item.id === selectedId) ?? null;
+  const found = findLayer(doc, selectedId);
+  const layer = found?.layer ?? null;
+  const parent = found?.parent ?? null;
   const duplicateSelected = useStudio((state) => state.duplicateSelected);
   const deleteSelected = useStudio((state) => state.deleteSelected);
   const toggleLock = useStudio((state) => state.toggleLock);
@@ -51,6 +72,7 @@ export function Inspector() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {parent && layer ? <InsideBlockBar parent={parent} childId={layer.id} /> : null}
       <div className="flex items-center gap-1 border-b border-line px-2 py-1.5">
         {layer ? (
           <>
@@ -82,7 +104,9 @@ export function Inspector() {
         {layer?.type === "text" ? <TextInspector layer={layer} docWidth={doc.width} docHeight={doc.height} /> : null}
         {layer?.type === "shape" ? <ShapeInspector layer={layer} /> : null}
         {layer?.type === "image" ? <ImageInspector layer={layer} /> : null}
-        {layer ? <Arrange layerId={layer.id} /> : <CanvasInspector />}
+        {layer?.type === "group" ? <GroupInspector layer={layer} /> : null}
+        {layer && !parent ? <Arrange layerId={layer.id} /> : null}
+        {!layer ? <CanvasInspector /> : null}
         <p className="px-3 pb-4 text-xs leading-relaxed text-faint">Arrows nudge. Shift moves 10px. Ctrl Z undoes. Del removes.</p>
       </div>
     </div>
@@ -536,6 +560,8 @@ function ImageInspector({ layer }: { layer: Extract<Layer, { type: "image" }> })
 }
 
 function CommonLayout({ layer }: { layer: Layer; docWidth?: number; docHeight?: number }) {
+  // Items inside a block are placed by the block, so they have no position of their own.
+  const inBlock = useStudio((state) => !!findLayer(state.doc, layer.id)?.parent);
   return (
     <>
       <SliderField
@@ -559,14 +585,14 @@ function CommonLayout({ layer }: { layer: Layer; docWidth?: number; docHeight?: 
           item.rotation = degreesToRadians(degrees);
         })}
       />
-      <div className="grid grid-cols-2 gap-2">
+      {inBlock ? null : <div className="grid grid-cols-2 gap-2">
         <NumberField label="X" value={layer.x} onChange={(x) => live(layer.id, (item) => {
           item.x = x;
         })} />
         <NumberField label="Y" value={layer.y} onChange={(y) => live(layer.id, (item) => {
           item.y = y;
         })} />
-      </div>
+      </div>}
       <button
         type="button"
         aria-pressed={layer.shadow}
@@ -647,5 +673,202 @@ function Arrange({ layerId }: { layerId: string }) {
         </button>
       </div>
     </Section>
+  );
+}
+
+function InsideBlockBar({ parent, childId }: { parent: GroupLayer; childId: string }) {
+  return (
+    <div className="flex items-center gap-1 border-b border-line bg-bg/60 px-2 py-1">
+      <button
+        type="button"
+        onClick={() => useStudio.getState().select(parent.id)}
+        className="flex min-h-10 min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 text-left text-xs text-muted hover:text-fg"
+      >
+        <ChevronLeft className="size-4 shrink-0" aria-hidden="true" />
+        <Group className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
+        <span className="truncate">In {parent.name}</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => useStudio.getState().moveOutOfGroup(childId)}
+        className="flex min-h-10 items-center gap-1.5 rounded-md px-2 text-xs text-muted hover:bg-elevated hover:text-fg"
+      >
+        <LogOut className="size-3.5" aria-hidden="true" />
+        Take out
+      </button>
+    </div>
+  );
+}
+
+function GroupInspector({ layer }: { layer: GroupLayer }) {
+  const doc = useStudio((state) => state.doc);
+  const requestImage = useImageRequest();
+  const row = layer.direction === "row";
+  const unit = doc ? Math.min(doc.width, doc.height) : 1080;
+  const loose = doc ? doc.layers.filter((item) => item.type !== "group" && item.id !== layer.id) : [];
+  const alignItems: { value: GroupAlign; label: string; icon: ReactNode }[] = row
+    ? [
+        { value: "start", label: "Align items to top", icon: <AlignStartHorizontal className="size-4" /> },
+        { value: "center", label: "Center items vertically", icon: <AlignCenterHorizontal className="size-4" /> },
+        { value: "end", label: "Align items to bottom", icon: <AlignEndHorizontal className="size-4" /> },
+      ]
+    : [
+        { value: "start", label: "Align items left", icon: <AlignStartVertical className="size-4" /> },
+        { value: "center", label: "Center items", icon: <AlignCenterVertical className="size-4" /> },
+        { value: "end", label: "Align items right", icon: <AlignEndVertical className="size-4" /> },
+      ];
+  const addItems: { kind: "text" | ShapeKind; label: string; icon: ReactNode }[] = [
+    { kind: "text", label: "Text", icon: <Type className="size-4" /> },
+    { kind: "rect", label: "Rect", icon: <Square className="size-4" /> },
+    { kind: "ellipse", label: "Circle", icon: <Circle className="size-4" /> },
+    { kind: "line", label: "Line", icon: <Minus className="size-4" /> },
+  ];
+
+  return (
+    <>
+      <Section title="Items">
+        {layer.children.length === 0 ? (
+          <p className="rounded-md bg-bg px-3 py-3 text-xs leading-relaxed text-muted ring-1 ring-inset ring-line">
+            This block is empty. Add items below — they stay together and follow the block’s alignment.
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-1">
+            {layer.children.map((child, index) => (
+              <li key={child.id} className="flex items-center gap-1 rounded-md bg-bg pl-1 ring-1 ring-inset ring-line">
+                <button
+                  type="button"
+                  onClick={() => useStudio.getState().select(child.id)}
+                  className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-sm text-fg"
+                >
+                  {child.type === "text" ? <Type className="size-4 shrink-0 text-faint" /> : child.type === "image" ? <ImageIcon className="size-4 shrink-0 text-faint" /> : <Square className="size-4 shrink-0 text-faint" />}
+                  <span className={cx("truncate", child.hidden && "text-faint line-through")}>{child.name}</span>
+                  <ChevronRight className="ml-auto size-4 shrink-0 text-faint" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Move ${child.name} up`}
+                  disabled={index === 0}
+                  onClick={() => useStudio.getState().reorder(child.id, -1)}
+                  className="flex size-10 items-center justify-center rounded-md text-faint hover:text-fg disabled:opacity-30"
+                >
+                  <ArrowUp className="size-4" />
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Move ${child.name} down`}
+                  disabled={index === layer.children.length - 1}
+                  onClick={() => useStudio.getState().reorder(child.id, 1)}
+                  className="flex size-10 items-center justify-center rounded-md text-faint hover:text-fg disabled:opacity-30"
+                >
+                  <ArrowDown className="size-4" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="grid grid-cols-5 gap-1" role="group" aria-label="Add to block">
+          {addItems.map((item) => (
+            <button
+              key={item.kind}
+              type="button"
+              onClick={() => useStudio.getState().addToGroup(layer.id, item.kind)}
+              className="flex h-14 flex-col items-center justify-center gap-1 rounded-md text-xs text-muted ring-1 ring-inset ring-line hover:bg-elevated hover:text-fg"
+            >
+              {item.icon}
+              {item.label}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => requestImage("block")}
+            className="flex h-14 flex-col items-center justify-center gap-1 rounded-md text-xs text-muted ring-1 ring-inset ring-line hover:bg-elevated hover:text-fg"
+          >
+            <ImageIcon className="size-4" />
+            Image
+          </button>
+        </div>
+        {loose.length > 0 ? (
+          <div className="flex flex-col gap-2">
+            <p className="text-xs text-muted">Move a layer into this block</p>
+            <div className="flex flex-wrap gap-1.5">
+              {loose.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => useStudio.getState().moveIntoGroup(item.id, layer.id)}
+                  className="flex min-h-9 max-w-full items-center gap-1.5 rounded-full px-3 text-xs text-muted ring-1 ring-inset ring-line hover:bg-elevated hover:text-fg"
+                >
+                  <Plus className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{item.name}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+      </Section>
+      <Section title="Layout">
+        <Segmented
+          label="Direction"
+          value={layer.direction}
+          onChange={(direction) => patchLayer(layer.id, (item) => {
+            if (item.type === "group") item.direction = direction;
+          }, true)}
+          options={[
+            { value: "column", label: "Stack" },
+            { value: "row", label: "Side by side" },
+          ]}
+        />
+        <div className="grid grid-cols-3 gap-1" role="group" aria-label="Align items">
+          {alignItems.map((item) => (
+            <button
+              key={item.value}
+              type="button"
+              aria-label={item.label}
+              title={item.label}
+              aria-pressed={layer.align === item.value}
+              onClick={() => useStudio.getState().setGroupAlign(layer.id, item.value)}
+              className={cx(
+                "flex h-10 items-center justify-center rounded-md ring-1 ring-inset ring-line",
+                layer.align === item.value ? "bg-elevated text-fg" : "text-muted",
+              )}
+            >
+              {item.icon}
+            </button>
+          ))}
+        </div>
+        <SliderField label="Gap" min={0} max={Math.round(unit * 0.2)} value={layer.gap} onChange={(gap) => live(layer.id, (item) => {
+          if (item.type === "group") item.gap = gap;
+        })} />
+        <SliderField label="Padding" min={0} max={Math.round(unit * 0.2)} value={layer.padding} onChange={(padding) => live(layer.id, (item) => {
+          if (item.type === "group") item.padding = padding;
+        })} />
+      </Section>
+      <Section title="Style">
+        <ColorField
+          label="Fill"
+          allowNone
+          value={layer.fill}
+          onChange={(fill) => live(layer.id, (item) => {
+            if (item.type !== "group") return;
+            item.fill = fill;
+            if (fill && item.padding < 8) item.padding = Math.round(unit * 0.04);
+          })}
+        />
+        {layer.fill ? (
+          <SliderField label="Corner" min={0} max={Math.round(unit * 0.2)} value={layer.radius} onChange={(radius) => live(layer.id, (item) => {
+            if (item.type === "group") item.radius = radius;
+          })} />
+        ) : null}
+        <CommonLayout layer={layer} />
+        <button
+          type="button"
+          onClick={() => useStudio.getState().ungroup(layer.id)}
+          className="flex h-10 items-center justify-center gap-2 rounded-md text-sm text-muted ring-1 ring-inset ring-line hover:text-fg"
+        >
+          <Ungroup className="size-4" aria-hidden="true" />
+          Ungroup into separate layers
+        </button>
+      </Section>
+    </>
   );
 }

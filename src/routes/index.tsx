@@ -29,7 +29,7 @@ function Home() {
       {toast ? (
         <div
           role="status"
-          className="pointer-events-none fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-md bg-fg px-3 py-2 text-sm text-bg shadow-pop lg:bottom-6"
+          className="pointer-events-none fixed bottom-44 left-1/2 z-50 -translate-x-1/2 rounded-md bg-fg px-3 py-2 text-sm text-bg shadow-pop lg:bottom-6"
         >
           {toast}
         </div>

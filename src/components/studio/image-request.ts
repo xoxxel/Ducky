@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react";
 
-export type ImageTarget = "layer" | "background" | "replace";
+export type ImageTarget = "layer" | "background" | "replace" | "block";
 
 export const ImageRequestContext = createContext<(target: ImageTarget) => void>(() => {});
 

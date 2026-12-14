@@ -1,8 +1,13 @@
 import { toLocal } from "@/studio/geometry";
 import { getImage, tintSvgSource } from "@/studio/images";
-import type { DesignDoc, Layer, Point, ShapeLayer, Size, TextLayer } from "@/studio/types";
+import type { ChildLayer, DesignDoc, GroupLayer, Layer, Point, ShapeLayer, Size, TextLayer } from "@/studio/types";
 
-type PaintOpts = { hideGlyphs?: string | null };
+/** editor: draw on-canvas helpers (e.g. the outline of an empty block) that never reach exports. */
+type PaintOpts = { hideGlyphs?: string | null; editor?: boolean };
+
+export type GroupItem = { layer: ChildLayer; x: number; y: number; size: Size };
+
+const EMPTY_GROUP: Size = { w: 320, h: 180 };
 
 let scratch: CanvasRenderingContext2D | null = null;
 
@@ -41,7 +46,33 @@ function textLines(ctx: CanvasRenderingContext2D, layer: TextLayer): string[] {
   return lines.length ? lines : [""];
 }
 
+export function groupLayout(group: GroupLayer): { size: Size; items: GroupItem[] } {
+  const visible = group.children.filter((child) => !child.hidden);
+  if (visible.length === 0) return { size: { ...EMPTY_GROUP }, items: [] };
+  const row = group.direction === "row";
+  const sizes = visible.map((child) => measure(child));
+  const gap = Math.max(0, group.gap);
+  const pad = Math.max(0, group.padding);
+  const main = sizes.reduce((sum, size) => sum + (row ? size.w : size.h), 0) + gap * (visible.length - 1);
+  const cross = Math.max(0, ...sizes.map((size) => (row ? size.h : size.w)));
+  const innerW = row ? main : cross;
+  const innerH = row ? cross : main;
+  let cursor = -main / 2;
+  const items = visible.map((layer, index) => {
+    const size = sizes[index]!;
+    const along = row ? size.w : size.h;
+    const center = cursor + along / 2;
+    cursor += along + gap;
+    const space = row ? innerH : innerW;
+    const extent = row ? size.h : size.w;
+    const offset = group.align === "start" ? -space / 2 + extent / 2 : group.align === "end" ? space / 2 - extent / 2 : 0;
+    return { layer, x: row ? center : offset, y: row ? offset : center, size };
+  });
+  return { size: { w: innerW + pad * 2, h: innerH + pad * 2 }, items };
+}
+
 export function measure(layer: Layer): Size {
+  if (layer.type === "group") return groupLayout(layer).size;
   if (layer.type === "image") {
     const image = layer.src ? getImage(layer.src) : null;
     const ratio = image && image.naturalWidth ? image.naturalHeight / image.naturalWidth : 1;
@@ -199,6 +230,41 @@ function paintImage(ctx: CanvasRenderingContext2D, layer: Extract<Layer, { type:
   ctx.restore();
 }
 
+function paintChild(ctx: CanvasRenderingContext2D, layer: ChildLayer, opts: PaintOpts) {
+  if (layer.type === "text") paintText(ctx, layer, opts.hideGlyphs === layer.id);
+  else if (layer.type === "shape") paintShape(ctx, layer);
+  else paintImage(ctx, layer);
+}
+
+function paintGroup(ctx: CanvasRenderingContext2D, group: GroupLayer, opts: PaintOpts) {
+  const { size, items } = groupLayout(group);
+  if (group.fill) {
+    if (group.shadow) setShadow(ctx);
+    roundPath(ctx, -size.w / 2, -size.h / 2, size.w, size.h, group.radius);
+    ctx.fillStyle = group.fill;
+    ctx.fill();
+    clearShadow(ctx);
+  }
+  if (opts.editor && items.length === 0) {
+    ctx.save();
+    roundPath(ctx, -size.w / 2, -size.h / 2, size.w, size.h, Math.max(12, group.radius));
+    ctx.setLineDash([14, 10]);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "rgba(142, 180, 255, 0.75)";
+    ctx.stroke();
+    ctx.restore();
+  }
+  const parentAlpha = ctx.globalAlpha;
+  for (const item of items) {
+    ctx.save();
+    ctx.translate(item.x, item.y);
+    ctx.rotate(item.layer.rotation);
+    ctx.globalAlpha = parentAlpha * Math.min(1, Math.max(0, item.layer.opacity));
+    paintChild(ctx, item.layer, opts);
+    ctx.restore();
+  }
+}
+
 export function renderDocument(ctx: CanvasRenderingContext2D, doc: DesignDoc, opts: PaintOpts = {}) {
   ctx.save();
   ctx.imageSmoothingEnabled = true;
@@ -213,9 +279,8 @@ export function renderDocument(ctx: CanvasRenderingContext2D, doc: DesignDoc, op
     ctx.translate(layer.x, layer.y);
     ctx.rotate(layer.rotation);
     ctx.globalAlpha = Math.min(1, Math.max(0, layer.opacity));
-    if (layer.type === "text") paintText(ctx, layer, opts.hideGlyphs === layer.id);
-    else if (layer.type === "shape") paintShape(ctx, layer);
-    else paintImage(ctx, layer);
+    if (layer.type === "group") paintGroup(ctx, layer, opts);
+    else paintChild(ctx, layer, opts);
     ctx.restore();
   }
   ctx.restore();
