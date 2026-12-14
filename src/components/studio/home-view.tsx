@@ -23,12 +23,12 @@ export function HomeView() {
   return (
     <div className="min-h-dvh bg-bg text-fg lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
       <aside className="sticky top-0 z-20 hidden h-dvh flex-col border-r border-line bg-surface/40 px-4 py-5 lg:flex">
-        <a href="#workspace" className="flex items-center gap-3 rounded-md px-2 py-1.5" aria-label="Northline workspace home">
+        <a href="#workspace" className="flex items-center gap-3 rounded-md px-2 py-1.5" aria-label="Ducky workspace home">
           <span className="flex size-9 items-center justify-center rounded-md bg-fg text-bg">
-            <Mark className="size-5" />
+            <img src="/ducky-icon.png" alt="" className="size-full rounded-full object-cover" />
           </span>
           <span>
-            <span className="block text-sm font-semibold tracking-tight">Northline</span>
+            <span className="block text-sm font-semibold tracking-tight">Ducky</span>
             <span className="mt-0.5 block text-xs text-faint">Design workspace</span>
           </span>
         </a>
@@ -57,9 +57,9 @@ export function HomeView() {
         <header className="sticky top-0 z-10 flex h-14 items-center justify-between border-b border-line bg-bg/95 px-4 backdrop-blur-sm pt-safe lg:px-8">
           <div className="flex items-center gap-2 lg:hidden">
             <span className="flex size-8 items-center justify-center rounded-md bg-fg text-bg">
-              <Mark className="size-5" />
+              <img src="/ducky-icon.png" alt="" className="size-full rounded-full object-cover" />
             </span>
-            <span className="text-sm font-semibold tracking-tight">Northline</span>
+            <span className="text-sm font-semibold tracking-tight">Ducky</span>
           </div>
           <p className="hidden text-sm font-medium text-muted lg:block">Workspace <span className="px-1.5 text-faint">/</span> Designs</p>
           <div className="flex items-center gap-2 text-xs text-muted">
@@ -69,18 +69,25 @@ export function HomeView() {
         </header>
 
         <main className="mx-auto flex w-full max-w-7xl flex-col gap-12 px-4 py-8 pb-16 sm:px-6 lg:gap-14 lg:px-10 lg:py-10">
-          <section aria-labelledby="welcome-title" className="flex flex-col justify-between gap-6 sm:flex-row sm:items-end">
-            <div>
-              <p className="text-xs font-medium uppercase tracking-[0.16em] text-accent">Your creative workspace</p>
-              <h1 id="welcome-title" className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">What will you make today?</h1>
-              <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted sm:text-base">
-                Start with a canvas size or choose a layout. Everything you make stays ready to pick up here.
-              </p>
+          <section aria-labelledby="welcome-title" className="flex flex-col justify-between gap-6 sm:flex-row sm:items-center">
+            <div className="flex flex-col items-start gap-5">
+              <div>
+                <p className="text-xs font-medium uppercase tracking-[0.16em] text-accent">Your creative workspace</p>
+                <h1 id="welcome-title" className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">What will you make today?</h1>
+                <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted sm:text-base">
+                  Start with a canvas size or choose a layout. Everything you make stays ready to pick up here.
+                </p>
+              </div>
+              <a href="#create" className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-md bg-fg px-4 text-sm font-semibold text-bg transition-opacity hover:opacity-90">
+                <Plus className="size-4" aria-hidden="true" />
+                Create a design
+              </a>
             </div>
-            <a href="#create" className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-md bg-fg px-4 text-sm font-semibold text-bg transition-opacity hover:opacity-90">
-              <Plus className="size-4" aria-hidden="true" />
-              Create a design
-            </a>
+            <img
+              src="/ducky-mascot.jpg"
+              alt="Ducky, a cheerful duck artist wearing a paint-splattered beret and holding a paintbrush"
+              className="aspect-square w-full max-w-xs rounded-lg object-cover shadow-ring sm:w-56 lg:w-64"
+            />
           </section>
 
           <section id="create" aria-labelledby="create-title" className="scroll-mt-20">
@@ -291,21 +298,6 @@ function FormatMark({ w, h }: { w: number; h: number }) {
         <span className="h-1 w-3/5 rounded-full bg-muted/40" />
       </span>
     </span>
-  );
-}
-
-function Mark({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
-      <path
-        d="M7 17.5V6.5L17 17.5V6.5"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2.2"
-        strokeLinejoin="miter"
-        strokeLinecap="square"
-      />
-    </svg>
   );
 }
 

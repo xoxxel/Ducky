@@ -3,7 +3,7 @@ import { AuthProvider } from "@/lib/auth/provider";
 import { PreviewHostBridge } from "@/components/preview-host-bridge";
 import appCss from "../styles.css?url";
 
-const APP_NAME = "Northline";
+const APP_NAME = "Ducky";
 
 export const Route = createRootRoute({
   head: () => ({
@@ -13,12 +13,12 @@ export const Route = createRootRoute({
       { title: APP_NAME },
       {
         name: "description",
-        content: "Northline is a dark studio for composing social posts with precise type and export-ready sizes.",
+        content: "Ducky is a playful design studio for creating, customizing, and exporting social graphics.",
       },
       { name: "theme-color", content: "#0e0f12" },
     ],
     links: [
-      { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
+      { rel: "icon", type: "image/png", href: "/ducky-icon.png" },
       { rel: "stylesheet", href: appCss },
       { rel: "manifest", href: "/__grok/manifest.webmanifest" },
       { rel: "apple-touch-icon", href: "/__grok/icon-180.png" },
