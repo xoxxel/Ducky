@@ -13,6 +13,7 @@ import {
   Undo2,
 } from "lucide-react";
 import { IconButton, cx, useScrub } from "@/components/studio/controls";
+import { ColorSamplerProvider } from "@/components/studio/color-sampler";
 import { ImageRequestContext, type ImageTarget } from "@/components/studio/image-request";
 import { Inspector } from "@/components/studio/inspector";
 import { LayersPanel } from "@/components/studio/layers-panel";
@@ -218,8 +219,9 @@ export function EditorView() {
   const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
 
   return (
-    <ImageRequestContext.Provider value={requestImage}>
-      <div className="flex h-svh flex-col bg-bg text-fg">
+    <ColorSamplerProvider>
+      <ImageRequestContext.Provider value={requestImage}>
+        <div className="flex h-svh flex-col bg-bg text-fg">
         <header className="flex h-14 shrink-0 items-center gap-1 border-b border-line px-2 pt-safe">
           <button
             type="button"
@@ -392,8 +394,9 @@ export function EditorView() {
           className="hidden"
           onChange={(event) => void onFile(event.target.files?.[0])}
         />
-      </div>
-    </ImageRequestContext.Provider>
+        </div>
+      </ImageRequestContext.Provider>
+    </ColorSamplerProvider>
   );
 }
 
