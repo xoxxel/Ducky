@@ -27,6 +27,7 @@
     "@capacitor/assets": "^4.0.0",
     "@capacitor/cli": "^9.2.0",
     "@capacitor/core": "^9.2.0",
+    "@capacitor/filesystem": "^9.0.0",
     "@electric-sql/pglite": "^0.5.4",
     "@hookform/resolvers": "^5.7.0",
     "@radix-ui/react-accordion": "^1.2.12",
