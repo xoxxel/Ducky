@@ -79,7 +79,7 @@ export function Inspector() {
           <p className="px-2 text-sm font-medium">Canvas</p>
         )}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-safe-room">
         {layer?.type === "text" ? <TextInspector layer={layer} docWidth={doc.width} docHeight={doc.height} /> : null}
         {layer?.type === "shape" ? <ShapeInspector layer={layer} /> : null}
         {layer?.type === "image" ? <ImageInspector layer={layer} /> : null}

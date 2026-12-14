@@ -44,6 +44,10 @@
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
 
+@utility pb-safe-room {
+  padding-bottom: max(2rem, env(safe-area-inset-bottom));
+}
+
 @utility pt-safe {
   padding-top: max(0rem, env(safe-area-inset-top));
 }

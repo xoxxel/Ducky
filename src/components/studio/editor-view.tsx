@@ -168,7 +168,7 @@ export function EditorView() {
 
   return (
     <ImageRequestContext.Provider value={requestImage}>
-      <div className="flex h-dvh flex-col bg-bg text-fg">
+      <div className="flex h-svh flex-col bg-bg text-fg">
         <header className="flex h-14 shrink-0 items-center gap-1 border-b border-line px-2 pt-safe">
           <button
             type="button"
@@ -251,14 +251,14 @@ export function EditorView() {
 
         <div className="shrink-0 border-t border-line lg:hidden">
           {sheet !== "none" ? (
-            <div className="flex h-[46vh] flex-col bg-surface">
+            <div className="flex h-[46svh] flex-col bg-surface">
               <div className="flex h-11 items-center justify-between border-b border-line px-3">
                 <span className="text-sm font-medium">{sheet === "layers" ? "Layers" : layer ? layer.name : "Canvas"}</span>
                 <button type="button" onClick={() => useStudio.getState().setSheet("none")} className="text-sm text-muted">
                   Done
                 </button>
               </div>
-              <div className="min-h-0 flex-1 overflow-hidden">{sheet === "layers" ? <LayersPanel /> : <Inspector />}</div>
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{sheet === "layers" ? <LayersPanel /> : <Inspector />}</div>
             </div>
           ) : (
             <>
