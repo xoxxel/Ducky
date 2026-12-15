@@ -3,6 +3,7 @@
  * laid out first and made smaller if needed, then the photo is placed below it.
  * Runs in a browser, because text can only be measured with the real fonts loaded.
  */
+import { fontShorthand } from "@/studio/fonts";
 import { formatById } from "@/studio/formats";
 import { LOCKUP, lockupUrl, markUrl, ORANGE, svgUrl } from "@/studio/kardano/brand";
 import { placePhoto, type Box, type Photo } from "@/studio/kardano/place";
@@ -35,16 +36,13 @@ export type Slide = {
   sides?: [Side, Side];
   cta?: string;
   image?: Photo;
-  /** Position in the carousel, shown as dots. */
-  page?: number;
-  total?: number;
 };
 
-type Colors = { base: string; ink: string; soft: string; panel: string; pill: string; onPill: string; accent: string; ghost: number };
+type Colors = { base: string; ink: string; soft: string; panel: string; pill: string; onPill: string; accent: string; ghost: number; echo?: number };
 export const THEMES: Record<Theme, Colors> = {
   orange: { base: "#ee5a08", ink: "#ffffff", soft: "#ffffff", panel: "#d94c00", pill: "#ffffff", onPill: "#d94c00", accent: "#ffffff", ghost: 0.13 },
-  dark: { base: "#101114", ink: "#ffffff", soft: "#c9cbd1", panel: "#1d1f24", pill: "#ffffff", onPill: "#17181b", accent: ORANGE, ghost: 0.1 },
-  light: { base: "#ffffff", ink: "#26282c", soft: "#4d5056", panel: "#f3f3f4", pill: ORANGE, onPill: "#ffffff", accent: ORANGE, ghost: 0.07 },
+  dark: { base: "#101114", ink: "#ffffff", soft: "#c9cbd1", panel: "#1d1f24", pill: "#ffffff", onPill: "#17181b", accent: ORANGE, ghost: 0.13 },
+  light: { base: "#ffffff", ink: "#26282c", soft: "#4d5056", panel: "#f3f3f4", pill: ORANGE, onPill: "#ffffff", accent: ORANGE, ghost: 0.07, echo: 0.03 },
 };
 export const DEFAULT_THEME: Record<Slide["template"], Theme> = { reel: "orange", cover: "orange", content: "dark", compare: "light", end: "orange" };
 
@@ -144,7 +142,7 @@ function verdict(kind: "check" | "cross", color: string, sign: string): string {
   return svgUrl(60, 60, `<circle cx="30" cy="30" r="30" fill="${color}"/><path d="${path}" stroke="${sign}" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>`);
 }
 
-/** Logo, carousel dots and the "next" arrow along the bottom. */
+/** Logo and the "next" arrow along the bottom. Instagram adds the carousel dots itself. */
 function footer(slide: Slide, colors: Colors, height: number): Layer[] {
   const line = height - 64;
   const logoHeight = 34;
@@ -152,13 +150,6 @@ function footer(slide: Slide, colors: Colors, height: number): Layer[] {
   const layers: Layer[] = [
     picture("Logo", lockupUrl(), { x: EDGE, y: line - logoHeight / 2, w: logoWidth, h: logoHeight }, { svgColors: "single", tint: colors.ink }),
   ];
-  if (slide.total && slide.total > 1) {
-    const dots: ChildLayer[] = Array.from({ length: Math.min(slide.total, 12) }, (_, index) => {
-      const active = index + 1 === slide.page;
-      return { ...box(`Dot ${index + 1}`, { x: 0, y: 0, w: active ? 40 : 10, h: 10 }, colors.ink, 5), x: 0, y: 0, opacity: active ? 1 : 0.4 };
-    });
-    layers.push(stack("Dots", dots, 10, "center", { direction: "row", x: W / 2, y: line }));
-  }
   if (slide.template === "end") {
     const icon = (name: string, path: string, x: number) =>
       picture(name, svgUrl(48, 48, `<g transform="scale(2)" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${path}</g>`), { x, y: line - 24, w: 48, h: 48 }, { svgColors: "single", tint: colors.ink });
@@ -226,10 +217,31 @@ function fitText(lay: (scale: number) => Laid, limit: number, problems: string[]
   return laid;
 }
 
-function ghostNumber(value: string, colors: Colors): TextLayer {
-  const layer = text("Number", value, { font: "Satoshi", weight: 800, size: 470, color: colors.ink, lineHeight: 1, align: "left", fixedWidth: false, dir: "ltr", letterSpacing: -14 });
-  const size = measure(layer);
-  return { ...layer, x: size.w / 2 - 46, y: 176, opacity: colors.ghost };
+/** Where the glyphs of a one-line text are drawn, measured from its left end and its middle line. */
+function inkOf(layer: TextLayer, value: string): { left: number; right: number; bottom: number } {
+  const ctx = document.createElement("canvas").getContext("2d")!;
+  ctx.font = fontShorthand(layer.font, layer.weight, layer.size);
+  ctx.textBaseline = "middle";
+  const ink = ctx.measureText(value);
+  return { left: -ink.actualBoundingBoxLeft, right: ink.actualBoundingBoxRight, bottom: ink.actualBoundingBoxDescent };
+}
+
+const NUMBER = { size: 480, weight: 900, bottom: 347, hidden: 0.36 };
+
+/**
+ * The heavy number in the top left corner. A third of its first digit and a little of its top are
+ * outside the slide. On white a fainter copy sits behind it, up and to the left.
+ */
+function ghostNumber(raw: string, colors: Colors): TextLayer[] {
+  const value = raw.trim().padStart(2, /[\u06F0-\u06F9]/.test(raw) ? "\u06F0" : "0");
+  const layer = text("Number", value, { font: "Satoshi", weight: NUMBER.weight, size: NUMBER.size, color: colors.echo ? "#000000" : colors.ink, lineHeight: 1, align: "left", fixedWidth: false, dir: "ltr", letterSpacing: -NUMBER.size * 0.02 });
+  const first = inkOf(layer, value.charAt(0));
+  // A "1" is narrow: cut as much as other digits, it would no longer read as one.
+  const hidden = /^[1\u06F1]/.test(value) ? NUMBER.hidden / 3 : NUMBER.hidden;
+  const start = -(first.right - first.left) * hidden - first.left;
+  const number = { ...layer, x: start + measure(layer).w / 2, y: NUMBER.bottom - first.bottom, opacity: colors.ghost };
+  if (!colors.echo) return [number];
+  return [{ ...number, id: uid(), name: "Number shadow", x: number.x - 35, y: number.y - 28, opacity: colors.echo }, number];
 }
 
 function contentText(slide: Slide, colors: Colors, top: number): (scale: number) => Laid {
@@ -383,12 +395,13 @@ export function buildSlide(input: Slide, options: { placeholders?: boolean; comp
   let zoneBottom = H - 120;
   let extra: Layer[] = [];
   if (slide.template === "reel") {
-    // Instagram crops a reel cover to its middle in the profile grid, so everything stays inside it.
+    // Instagram shows only the middle of a reel cover in the profile grid (3:4) and the feed (4:5),
+    // so everything stays between y = 285 and y = 1635.
     laid = fitText(coverText(slide, colors, 400), 800, problems);
-    zoneBottom = 1530;
+    zoneBottom = 1500;
     const h = 46;
     const w = (LOCKUP.w / LOCKUP.h) * h;
-    extra = [picture("Logo", lockupUrl(), { x: (W - w) / 2, y: 1590, w, h }, { svgColors: "single", tint: colors.ink })];
+    extra = [picture("Logo", lockupUrl(), { x: (W - w) / 2, y: 1555, w, h }, { svgColors: "single", tint: colors.ink })];
   } else if (slide.template === "cover") {
     laid = fitText(coverText(slide, colors, 150), hasPicture ? 590 : 1150, problems);
     extra = footer(slide, colors, H);
@@ -424,7 +437,7 @@ export function buildSlide(input: Slide, options: { placeholders?: boolean; comp
     height: H,
     formatId: format.id,
     background: { kind: "solid", color: photo.background, color2: photo.background, angle: 180, image: null, dim: 0 },
-    layers: [...photo.layers, ...(slide.number ? [ghostNumber(slide.number, colors)] : []), ...extra, ...laid.layers],
+    layers: [...photo.layers, ...(slide.number ? ghostNumber(slide.number, colors) : []), ...extra, ...laid.layers],
     folderId: null,
     createdAt: now,
     updatedAt: now,

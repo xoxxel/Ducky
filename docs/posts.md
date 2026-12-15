@@ -1,7 +1,7 @@
 # Making posts
 
 `npm run post -- post.json --out folder` fills Kardano's templates and writes one PNG per slide
-(2160 px wide; `--scale 1` for 1080) and one `.ducky` file. Import that file in the app to edit the
+(1080 px wide, the size Instagram keeps; `--scale 2` for twice that) and one `.ducky` file. Import that file in the app to edit the
 slides; they arrive together in one folder. Needs `npm install` and Chromium (`npx playwright install chromium`,
 or `CHROMIUM_PATH`).
 
@@ -31,7 +31,8 @@ Exit code 2 means a slide needs attention. The message says which one, e.g. its 
 
 All fields except `title` (and `sides` for `compare`) are optional. `theme` is `orange`, `dark` or
 `light`; the default is orange for `reel`, `cover` and `end`, dark for `content`, light for `compare`.
-Carousel dots are added by themselves.
+Slides are 1080 × 1350 (4:5) and reel covers 1080 × 1920 (9:16). Text, logo and arrows stay inside the
+3:4 area that the profile grid shows. Instagram draws the carousel dots itself, so slides have none.
 
 ## Pictures
 

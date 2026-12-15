@@ -2,7 +2,7 @@
 /**
  * Makes finished posts from a post file.
  *
- *   npm run post -- post.json [--out folder] [--scale 2]
+ *   npm run post -- post.json [--out folder] [--scale 1]
  *
  * Writes one PNG per slide and one .ducky file with every slide, which can be imported in the app
  * and edited. Exits with 2 when a slide needs attention (e.g. too much text). See docs/posts.md.
@@ -19,11 +19,11 @@ import { createServer } from "vite";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const { values: flags, positionals } = parseArgs({
   allowPositionals: true,
-  options: { out: { type: "string" }, scale: { type: "string", default: "2" }, templates: { type: "boolean" } },
+  options: { out: { type: "string" }, scale: { type: "string", default: "1" }, templates: { type: "boolean" } },
 });
 const input = flags.templates ? join(root, "docs/post-templates.json") : positionals[0];
 if (!input) {
-  console.error("Usage: npm run post -- post.json [--out folder] [--scale 2]");
+  console.error("Usage: npm run post -- post.json [--out folder] [--scale 1]");
   process.exit(1);
 }
 
@@ -53,16 +53,13 @@ function readPhoto(image, where) {
 }
 
 if (slides.length === 0) fail("The post has no slides.");
-const carousel = slides.filter((slide) => slide.template !== "reel");
 const ready = slides.map((slide, index) => {
   const where = `Slide ${index + 1}`;
   if (!TEMPLATES.includes(slide.template)) fail(`${where}: template must be one of ${TEMPLATES.join(", ")}.`);
   if (slide.theme && !THEMES.includes(slide.theme)) fail(`${where}: theme must be one of ${THEMES.join(", ")}.`);
   if (typeof slide.title !== "string" || !slide.title.trim()) fail(`${where}: a title is needed.`);
   if (slide.template === "compare" && slide.sides?.length !== 2) fail(`${where}: "compare" needs two sides.`);
-  const inCarousel = slide.template !== "reel" && carousel.length > 1 && !flags.templates;
   return {
-    ...(inCarousel ? { page: carousel.indexOf(slide) + 1, total: carousel.length } : {}),
     ...slide,
     image: readPhoto(slide.image, where),
     sides: slide.sides?.map((side) => ({ ...side, image: readPhoto(side.image, where) })),
