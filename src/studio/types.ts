@@ -34,6 +34,12 @@ export type TextLayer = LayerBase & {
   stroke: string;
   fixedWidth: boolean;
   maxWidth: number;
+  /** Writing direction; when missing it follows the first letter of each paragraph. */
+  dir?: "rtl" | "ltr";
+  /** Moves the glyphs down by this share of the size, for fonts that sit high in a pill. */
+  shiftY?: number;
+  /** A bullet or number before a right-to-left paragraph; wrapped lines align with the text, not with it. */
+  marker?: { text: string; color: string };
 };
 
 export type ShapeLayer = LayerBase & {

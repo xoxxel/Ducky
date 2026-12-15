@@ -116,6 +116,12 @@ export function checkDesign(raw: unknown): { doc: DesignDoc | null; problems: st
         stroke: str(value, "stroke", "#111111", where),
         fixedWidth: value.fixedWidth === true,
         maxWidth: size("maxWidth", Math.round(width * 0.78), 1),
+        dir: value.dir === "rtl" || value.dir === "ltr" ? value.dir : undefined,
+        shiftY: value.shiftY === undefined ? undefined : num(value, "shiftY", 0, -1, 1, where),
+        marker:
+          isObject(value.marker) && typeof value.marker.text === "string" && typeof value.marker.color === "string"
+            ? { text: value.marker.text, color: value.marker.color }
+            : undefined,
       };
     }
     if (type === "shape") {

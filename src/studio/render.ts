@@ -27,25 +27,37 @@ function setFont(ctx: CanvasRenderingContext2D, layer: TextLayer) {
   ctx.letterSpacing = `${layer.letterSpacing}px`;
 }
 
-function textLines(ctx: CanvasRenderingContext2D, layer: TextLayer): string[] {
+type Line = { text: string; dir: CanvasDirection };
+
+/** Room kept for a bullet or number. */
+function markerWidth(layer: TextLayer): number {
+  return layer.marker ? layer.size * (layer.marker.text.length > 1 || /[\d\u06F0-\u06F9]/.test(layer.marker.text) ? 1.2 : 0.75) : 0;
+}
+
+function textLines(ctx: CanvasRenderingContext2D, layer: TextLayer): Line[] {
   const raw = layer.text.length ? layer.text.split("\n") : [""];
-  if (!layer.fixedWidth) return raw;
-  const lines: string[] = [];
+  const limit = layer.maxWidth - markerWidth(layer);
+  const lines: Line[] = [];
   for (const paragraph of raw) {
+    const dir = layer.dir ?? paragraphDirection(paragraph);
+    if (!layer.fixedWidth) {
+      lines.push({ text: paragraph, dir });
+      continue;
+    }
     const words = paragraph.split(" ");
     let line = "";
     for (const word of words) {
       const trial = line ? `${line} ${word}` : word;
-      if (line && ctx.measureText(trial).width > layer.maxWidth) {
-        lines.push(line);
+      if (line && ctx.measureText(trial).width > limit) {
+        lines.push({ text: line, dir });
         line = word;
       } else {
         line = trial;
       }
     }
-    lines.push(line);
+    lines.push({ text: line, dir });
   }
-  return lines.length ? lines : [""];
+  return lines;
 }
 
 export function groupLayout(group: GroupLayer): { size: Size; items: GroupItem[] } {
@@ -85,7 +97,7 @@ export function measure(layer: Layer): Size {
   if (!ctx) return { w: Math.max(layer.maxWidth, 160), h: layer.size * layer.lineHeight + layer.padY * 2 };
   setFont(ctx, layer);
   const lines = textLines(ctx, layer);
-  const longest = Math.max(8, ...lines.map((line) => ctx.measureText(line).width));
+  const longest = Math.max(8, ...lines.map((line) => ctx.measureText(line.text).width + markerWidth(layer)));
   const inner = Math.max(layer.fixedWidth ? layer.maxWidth : longest, 32);
   const width = inner + layer.padX * 2;
   const height = lines.length * layer.size * layer.lineHeight + layer.padY * 2;
@@ -183,9 +195,9 @@ function paintShape(ctx: CanvasRenderingContext2D, layer: ShapeLayer) {
   }
 }
 
-/** Direction of a line from its first strong character, so Persian punctuation lands on the right side. */
-function lineDirection(line: string): CanvasDirection {
-  const strong = line.match(/[A-Za-z\u00C0-\u024F\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/);
+/** Direction of a paragraph from its first strong character, so Persian punctuation lands on the right side. */
+function paragraphDirection(text: string): CanvasDirection {
+  const strong = text.match(/[A-Za-z\u00C0-\u024F\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/);
   return strong && /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(strong[0]) ? "rtl" : "ltr";
 }
 
@@ -206,10 +218,19 @@ function paintText(ctx: CanvasRenderingContext2D, layer: TextLayer, hideGlyphs: 
   ctx.textBaseline = "middle";
   ctx.textAlign = layer.align;
   const innerH = lines.length * layer.size * layer.lineHeight;
-  const anchor = layer.align === "left" ? -size.w / 2 + layer.padX : layer.align === "right" ? size.w / 2 - layer.padX : 0;
-  lines.forEach((line, index) => {
-    ctx.direction = lineDirection(line);
-    const y = -innerH / 2 + (index + 0.5) * layer.size * layer.lineHeight;
+  const edge = size.w / 2 - layer.padX;
+  const anchor = layer.align === "left" ? -edge : layer.align === "right" ? edge - markerWidth(layer) : 0;
+  const shift = (layer.shiftY ?? 0) * layer.size;
+  if (layer.marker && layer.align === "right") {
+    ctx.save();
+    ctx.direction = "rtl";
+    ctx.fillStyle = layer.marker.color;
+    ctx.fillText(layer.marker.text, edge, -innerH / 2 + 0.5 * layer.size * layer.lineHeight + shift);
+    ctx.restore();
+  }
+  lines.forEach(({ text: line, dir }, index) => {
+    ctx.direction = dir;
+    const y = -innerH / 2 + (index + 0.5) * layer.size * layer.lineHeight + shift;
     if (layer.strokeWidth > 0) {
       ctx.lineWidth = layer.strokeWidth * 2;
       ctx.strokeStyle = layer.stroke;

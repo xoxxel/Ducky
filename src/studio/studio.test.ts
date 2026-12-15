@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { checkDesign } from "./check.ts";
 import { iconDataUrl, imageSources, paintedSource } from "./images.ts";
+import { placePhoto } from "./kardano/place.ts";
 import { exportFileName } from "./names.ts";
 import type { DesignDoc, ImageLayer } from "./types.ts";
 
@@ -73,4 +75,27 @@ test("a valid design comes back unchanged, and repeated ids are made unique", ()
   const first = ok(design({ layers: [icon, icon] }));
   assert.notEqual(first.layers[0]?.id, first.layers[1]?.id);
   assert.deepEqual(ok(structuredClone(first)), first);
+});
+
+test("a photo's subject stays in its zone and the photo leaves no gap", () => {
+  const canvas = { w: 1080, h: 1350 };
+  const zone = { x: 40, y: 600, w: 1000, h: 620 };
+  const full = { width: 2000, height: 2500, subject: [0.25, 0.5, 0.75, 0.9] as [number, number, number, number] };
+  const { photo, subject } = placePhoto(full, zone, canvas);
+  assert.ok(subject.y >= zone.y && subject.y + subject.h <= zone.y + zone.h + 1);
+  assert.ok(photo.x <= 0 && photo.x + photo.w >= canvas.w);
+
+  // Too tall to fit: never above the zone, so never under the text.
+  const tall = placePhoto({ width: 1000, height: 1400, subject: [0, 0.1, 1, 1] }, zone, canvas);
+  assert.equal(Math.round(tall.subject.y), zone.y);
+
+  // On a plain background the whole subject fits.
+  const plain = placePhoto({ width: 1000, height: 1400, subject: [0, 0.1, 1, 1], plain: true }, zone, canvas);
+  assert.ok(plain.subject.y >= zone.y - 1 && plain.subject.y + plain.subject.h <= zone.y + zone.h + 1);
+});
+
+test("the app's Kardano templates are valid designs", () => {
+  const templates = JSON.parse(readFileSync(new URL("./kardano/templates.json", import.meta.url), "utf8")) as { id: string; doc: unknown }[];
+  assert.equal(templates.length, 6);
+  for (const { doc } of templates) ok(doc);
 });
