@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { formatById } from "@/studio/formats";
-import { iconDataUrl, isSvgSource } from "@/studio/images";
+import { iconDataUrl, isSvgSource, loadImages } from "@/studio/images";
 import { clampWeight, loadFonts, onFontLoaded } from "@/studio/fonts";
 import {
   deleteDesignFile,
@@ -318,12 +318,18 @@ export const useStudio = create<StudioState>((set, get) => {
     }, 360);
   }
 
+  /** Latest save started per design, so a slow older save can't overwrite a newer one. */
+  const saves = new Map<string, number>();
+
   async function persist(doc: DesignDoc) {
+    const turn = (saves.get(doc.id) ?? 0) + 1;
+    saves.set(doc.id, turn);
     try {
-      await loadFonts(fontFaces(doc));
+      await Promise.all([loadFonts(fontFaces(doc)), loadImages(doc)]);
     } catch {
       /* thumbs still render with fallback metrics */
     }
+    if (saves.get(doc.id) !== turn) return;
     let thumb = "";
     try {
       thumb = renderThumb(doc);
@@ -619,7 +625,15 @@ export const useStudio = create<StudioState>((set, get) => {
         await saveRecord({ ...record, folderId });
         added += 1;
       }
-      get().showToast(added ? `Imported ${added} design${added === 1 ? "" : "s"}` : "Those designs are already here.");
+      const plural = (count: number) => `${count} design${count === 1 ? "" : "s"}`;
+      if (parsed.problems.length) console.warn("Ducky import:", parsed.problems);
+      if (parsed.refused) {
+        get().showToast(`${added ? `Imported ${plural(added)}. ` : ""}Couldn’t read ${plural(parsed.refused)}.`);
+      } else if (added) {
+        get().showToast(`Imported ${plural(added)}${parsed.problems.length ? ", but some parts weren’t valid and were fixed or left out" : ""}`);
+      } else {
+        get().showToast("Those designs are already here.");
+      }
     },
 
     flush: async () => {

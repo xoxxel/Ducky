@@ -5,7 +5,7 @@
 import { create } from "zustand";
 import { loadFonts } from "@/studio/fonts";
 import { idbLibraryAll, idbLibraryDelete, idbLibraryPut } from "@/studio/idb";
-import { isSvgSource, whenDecoded } from "@/studio/images";
+import { isSvgSource, loadImages } from "@/studio/images";
 import { uid } from "@/studio/palette";
 import { measure, renderDocument, renderThumb } from "@/studio/render";
 import { cloneLayer, findLayer, useStudio } from "@/studio/store";
@@ -84,15 +84,14 @@ function checkerThumb(doc: DesignDoc, size = 240): string {
 export async function previewLayer(layer: Layer, background: string, minEdge = 0): Promise<string> {
   const shown: Layer = { ...cloneLayer(layer), rotation: 0, hidden: false, opacity: 1 };
   // Fonts and images must be ready before measuring, or the size is wrong.
-  const images: string[] = [];
   const faces: { font: string; weight: number }[] = [];
   const visit = (item: Layer) => {
-    if (item.type === "image") images.push(item.src);
     if (item.type === "text") faces.push({ font: item.font, weight: item.weight });
     if (item.type === "group") item.children.forEach(visit);
   };
   visit(shown);
-  await Promise.all([loadFonts(faces), ...images.map((src) => whenDecoded(src))]);
+  const blank = { kind: "solid" as const, color: background, color2: background, angle: 0, image: null, dim: 0 };
+  await Promise.all([loadFonts(faces), loadImages({ background: blank, layers: [shown] })]);
   const size = measure(shown);
   const edge = Math.max(minEdge, Math.max(size.w, size.h) * (1 + THUMB_PAD * 2));
   const doc: DesignDoc = {
@@ -102,7 +101,7 @@ export async function previewLayer(layer: Layer, background: string, minEdge = 0
     width: Math.max(1, Math.round(Math.max(edge, size.w * 1.1))),
     height: Math.max(1, Math.round(Math.max(edge, size.h * 1.1))),
     formatId: "custom",
-    background: { kind: "solid", color: background, color2: background, angle: 0, image: null, dim: 0 },
+    background: blank,
     layers: [],
     createdAt: 0,
     updatedAt: 0,

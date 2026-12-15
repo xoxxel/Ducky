@@ -30,8 +30,9 @@ import { Inspector } from "@/components/studio/inspector";
 import { LayersPanel } from "@/components/studio/layers-panel";
 import { LibraryPanel, type LibraryTab } from "@/components/studio/library-panel";
 import { Stage } from "@/components/studio/stage";
-import { downloadBlob, exportPng, fileName } from "@/studio/export";
+import { downloadBlob, exportPng } from "@/studio/export";
 import { readImageFile } from "@/studio/images";
+import { exportFileName } from "@/studio/names";
 import { findLayer, patchLayer, useStudio, type Sheet } from "@/studio/store";
 import type { ShapeKind } from "@/studio/types";
 
@@ -200,7 +201,7 @@ export function EditorView() {
     try {
       const scale = mode === "2" ? 2 : 1;
       const blob = await exportPng(doc, scale);
-      const name = fileName(doc, scale);
+      const name = exportFileName(doc, scale);
       if (mode === "copy") {
         await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
         useStudio.getState().showToast("Copied to clipboard");

@@ -1,6 +1,6 @@
 import { toLocal } from "@/studio/geometry";
 import { fontShorthand, requestFont } from "@/studio/fonts";
-import { getImage, tintSvgSource } from "@/studio/images";
+import { getImage, paintedSource } from "@/studio/images";
 import type { ChildLayer, DesignDoc, GroupLayer, Layer, Point, ShapeLayer, Size, TextLayer } from "@/studio/types";
 
 /** editor: draw on-canvas helpers (e.g. the outline of an empty block) that never reach exports. */
@@ -223,7 +223,7 @@ function paintText(ctx: CanvasRenderingContext2D, layer: TextLayer, hideGlyphs: 
 
 function paintImage(ctx: CanvasRenderingContext2D, layer: Extract<Layer, { type: "image" }>) {
   const size = measure(layer);
-  const image = getImage(layer.svgColors === "original" ? layer.src : tintSvgSource(layer.src, layer.tint ?? "#202124", layer.strokeWidth));
+  const image = getImage(paintedSource(layer));
   if (layer.shadow) setShadow(ctx);
   ctx.save();
   if (layer.radius > 0) {

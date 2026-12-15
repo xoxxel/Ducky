@@ -1,4 +1,6 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
+import { checkDesign } from "@/studio/check";
+import { slug } from "@/studio/names";
 import type { Folder, ProjectRecord } from "@/studio/types";
 
 /**
@@ -67,16 +69,6 @@ function ensurePermission(): Promise<void> {
   return permission;
 }
 
-function slug(text: string): string {
-  return (
-    text
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N}]+/gu, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 40) || "design"
-  );
-}
-
 /** `<title>-<id prefix>.ducky` — readable in a file manager, still unique. */
 function designFileName(record: { id: string; title: string }): string {
   return `${slug(record.title)}-${record.id.slice(0, 8)}.ducky`;
@@ -115,8 +107,17 @@ function wrap(projects: ProjectRecord[], folders: Folder[]): DuckyFile {
   return { app: "ducky", version: 1, exportedAt: Date.now(), folders, projects };
 }
 
+export type ParsedFile = {
+  projects: ProjectRecord[];
+  folders: Folder[];
+  /** Designs that couldn't be used at all. */
+  refused: number;
+  /** What was repaired or left out, for people (and models) writing these files. */
+  problems: string[];
+};
+
 /** Accepts a backup, a single-design file, or a bare design JSON. Returns null if it isn't ours. */
-export function parseDuckyFile(text: string): { projects: ProjectRecord[]; folders: Folder[] } | null {
+export function parseDuckyFile(text: string): ParsedFile | null {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -127,13 +128,20 @@ export function parseDuckyFile(text: string): { projects: ProjectRecord[]; folde
   const value = raw as Partial<DuckyFile> & Partial<ProjectRecord>;
   const projects = Array.isArray(value.projects) ? value.projects : value.layers && value.id ? [value as ProjectRecord] : [];
   const folders = Array.isArray(value.folders) ? value.folders : [];
-  const valid = projects.filter(
-    (item): item is ProjectRecord =>
-      !!item && typeof item.id === "string" && Array.isArray(item.layers) && typeof item.width === "number" && typeof item.height === "number",
-  );
-  if (valid.length === 0 && folders.length === 0) return null;
+  if (projects.length === 0 && folders.length === 0) return null;
+  const valid: ProjectRecord[] = [];
+  const problems: string[] = [];
+  for (const item of projects as unknown[]) {
+    const checked = checkDesign(item);
+    problems.push(...checked.problems);
+    if (!checked.doc) continue;
+    const thumb = (item as Partial<ProjectRecord>).thumb;
+    valid.push({ ...checked.doc, thumb: typeof thumb === "string" ? thumb : "" });
+  }
   return {
-    projects: valid.map((item) => ({ ...item, thumb: typeof item.thumb === "string" ? item.thumb : "" })),
+    projects: valid,
+    refused: projects.length - valid.length,
+    problems,
     folders: folders.filter((item): item is Folder => !!item && typeof item.id === "string" && typeof item.name === "string"),
   };
 }
