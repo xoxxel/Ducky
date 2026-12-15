@@ -1,3 +1,5 @@
+import type { DesignDoc, ImageLayer, Layer } from "@/studio/types";
+
 const cache = new Map<string, HTMLImageElement>();
 const listeners = new Set<() => void>();
 
@@ -115,6 +117,31 @@ function styleSvg(src: string, color: string, strokeWidth?: number): string {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
   return `data:image/svg+xml;base64,${btoa(binary)}`;
+}
+
+/** The picture actually drawn for a layer: recolored, unless it keeps its original colors. */
+export function paintedSource(layer: ImageLayer): string {
+  return layer.svgColors === "original" ? layer.src : tintSvgSource(layer.src, layer.tint ?? "#202124", layer.strokeWidth);
+}
+
+/**
+ * Every picture a design needs before it can be drawn in full: the background, images inside
+ * blocks, and both versions of a recolored SVG (the original is used to measure it).
+ */
+export function imageSources(doc: Pick<DesignDoc, "background" | "layers">): string[] {
+  const list = new Set<string>();
+  if (doc.background.image) list.add(doc.background.image);
+  const visit = (layer: Layer) => {
+    if (layer.type === "group") layer.children.forEach(visit);
+    else if (layer.type === "image" && layer.src) list.add(layer.src).add(paintedSource(layer));
+  };
+  doc.layers.forEach(visit);
+  return [...list];
+}
+
+/** Resolves once every picture in a design can be drawn (or has failed to load). */
+export async function loadImages(doc: Pick<DesignDoc, "background" | "layers">): Promise<void> {
+  await Promise.all(imageSources(doc).map((src) => whenDecoded(src)));
 }
 
 export function readImageFile(file: File, maxEdge = 1800): Promise<string> {

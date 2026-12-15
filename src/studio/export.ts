@@ -1,20 +1,10 @@
-import { whenDecoded } from "@/studio/images";
+import { loadImages } from "@/studio/images";
 import { loadFonts } from "@/studio/fonts";
 import { fontFaces, renderDocument } from "@/studio/render";
 import type { DesignDoc } from "@/studio/types";
 
-function sources(doc: DesignDoc): string[] {
-  const list: string[] = [];
-  if (doc.background.image) list.push(doc.background.image);
-  for (const layer of doc.layers) {
-    if (layer.type === "image" && layer.src) list.push(layer.src);
-  }
-  return list;
-}
-
 export async function exportPng(doc: DesignDoc, scale: number): Promise<Blob> {
-  await loadFonts(fontFaces(doc));
-  await Promise.all(sources(doc).map((src) => whenDecoded(src)));
+  await Promise.all([loadFonts(fontFaces(doc)), loadImages(doc)]);
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(doc.width * scale));
   canvas.height = Math.max(1, Math.round(doc.height * scale));
@@ -25,15 +15,6 @@ export async function exportPng(doc: DesignDoc, scale: number): Promise<Blob> {
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob((result) => resolve(result), "image/png"));
   if (!blob) throw new Error("Could not export");
   return blob;
-}
-
-export function fileName(doc: DesignDoc, scale: number): string {
-  const slug = doc.title
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
-  const name = slug || "post";
-  return `northline-${name}-${Math.round(doc.width * scale)}x${Math.round(doc.height * scale)}.png`;
 }
 
 export function downloadBlob(blob: Blob, name: string) {
