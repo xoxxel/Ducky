@@ -1,0 +1,11 @@
+{
+  "title": "App templates",
+  "slides": [
+    { "id": "kardano-reel", "name": "کاردانو · کاور ریلز", "description": "Story · reel cover", "template": "reel", "title": "تیتر کاور ریلز", "subtitle": "توضیح کوتاه موضوع" },
+    { "id": "kardano-cover", "name": "کاردانو · اسلاید اول", "description": "Portrait · first slide", "template": "cover", "title": "تیتر اسلاید اول", "subtitle": "این پست درباره چیه" },
+    { "id": "kardano-content", "name": "کاردانو · محتوای شماره دار", "description": "Portrait · numbered", "template": "content", "number": "01", "title": "عنوان نکته", "subtitle": "یک جمله توضیح کوتاه", "heading": "پس اگر دیدی", "points": ["نشونه اول", "نشونه دوم", "نشونه سوم"], "conclusion": "نتیجه گیری در یک جمله" },
+    { "id": "kardano-note", "name": "کاردانو · محتوای سفید", "description": "Portrait · with key point", "template": "content", "theme": "light", "number": "02", "title": "عنوان موضوع", "body": "توضیح موضوع در دو خط. اینجا جای متن اصلی اسلاید هست و میتونه کمی بلندتر باشه", "note": { "label": "لپ مطلب", "text": "مهم ترین نکته در یک جمله" } },
+    { "id": "kardano-compare", "name": "کاردانو · مقایسه", "description": "Portrait · two sides", "template": "compare", "title": "این یا اون؟", "subtitle": "فرقشون رو بشناس", "sides": [ { "title": "گزینه اول", "mark": "check", "points": ["ویژگی اول", "ویژگی دوم", "ویژگی سوم"] }, { "title": "گزینه دوم", "mark": "cross", "points": ["ویژگی اول", "ویژگی دوم", "ویژگی سوم"] } ] },
+    { "id": "kardano-end", "name": "کاردانو · اسلاید پایانی", "description": "Portrait · call to action", "template": "end", "title": "اصلش پیش ماست", "subtitle": "از کاردانو آنلاین بخر", "body": "متن توضیح اسلاید آخر. اگه لازم نبود پاکش کن", "cta": "خرید قطعه اصل" }
+  ]
+}

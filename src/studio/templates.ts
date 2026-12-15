@@ -1,4 +1,5 @@
 import { formatById } from "@/studio/formats";
+import kardano from "@/studio/kardano/templates.json";
 import type { Background, DesignDoc, Layer, ShapeLayer, TextLayer } from "@/studio/types";
 
 export type Template = {
@@ -76,7 +77,11 @@ function design(formatId: string, title: string, color: string, layers: Layer[])
   };
 }
 
+/** Made by `npm run post:templates`; change the layout in kardano/posts.ts, not in the JSON. */
+const KARDANO: Template[] = kardano.map(({ doc, ...template }) => ({ ...template, build: () => structuredClone(doc) as DesignDoc }));
+
 export const TEMPLATES: Template[] = [
+  ...KARDANO,
   {
     id: "quiet-launch",
     name: "Quiet launch",
