@@ -68,6 +68,8 @@ export type ImageLayer = LayerBase & {
   strokeWidth?: number;
   /** Set when the image came from the icon library. */
   icon?: string;
+  /** Set when the picture was made with AI, so it can be made again. */
+  ai?: { skill: string; subject: string };
 };
 
 export type ChildLayer = TextLayer | ShapeLayer | ImageLayer;

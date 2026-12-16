@@ -1,0 +1,9 @@
+{
+  "id": "character-scene",
+  "version": 1,
+  "name": "Character scene",
+  "description": "Car parts as 3D cartoon characters in a funny scene",
+  "uses": ["reel", "cover"],
+  "tones": ["color"],
+  "prompt": "A playful, polished 3D cartoon render of this idea: \"{{subject}}\". The car parts in it are the characters, each still easy to recognize as the real part, with big expressive eyes, simple arms and legs, acting out one clear and funny moment. Smooth rounded shapes, believable metal, rubber and plastic, soft studio lighting and a gentle contact shadow on the floor. Small touches of {{accent}} are welcome. Floor and wall are one seamless, plain studio backdrop in {{background}}, without texture, scenery or gradient. {{composition}}"
+}
