@@ -16,7 +16,8 @@ const isPhoto = (layer: ImageLayer) => /^data:image\/(?!svg)/i.test(layer.src);
 export function targetOf(doc: DesignDoc, selectedId: string | null, boxOf: BoxOf): Target {
   const framed = purposeOf(doc) === "compare";
   const selected = selectedId ? imageLayer(doc, selectedId) : null;
-  if (selected && (isPhoto(selected) || (framed && isEmptySlot(selected)))) {
+  // A cut-out has the shape of its subject, which says nothing about the next picture.
+  if (selected && !selected.ai?.cutout && (isPhoto(selected) || (framed && isEmptySlot(selected)))) {
     const { w, h } = boxOf(selected);
     // A picture made for the whole design, wherever it lies now: the next one is for that too.
     const whole = Math.abs(w - doc.width) < doc.width * 0.02 && Math.abs(h - doc.height) < doc.height * 0.02;
@@ -27,12 +28,12 @@ export function targetOf(doc: DesignDoc, selectedId: string | null, boxOf: BoxOf
 }
 
 /** Adds the picture at its place beside the design, in one undo step. Returns its id. */
-export function insertPicture(store: Store, place: Bounds, src: string, ai: { skill: string; subject: string }): string {
+export function insertPicture(store: Store, place: Bounds, src: string, ai: NonNullable<ImageLayer["ai"]>): string {
   // An open edit, such as a focused text field, would otherwise swallow this step.
   store.endGesture();
   const layer: ImageLayer = {
     id: uid(),
-    name: ai.subject.replace(/\s+/g, " ").slice(0, 32),
+    name: ai.subject.replace(/{{?\s*\w+\s*}?}/g, "").replace(/\s+/g, " ").trim().slice(0, 32) || "Image",
     type: "image",
     src,
     x: place.x + place.w / 2,

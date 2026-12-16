@@ -3,12 +3,14 @@ import { readdirSync, readFileSync } from "node:fs";
 import { afterEach, beforeEach, test } from "node:test";
 import type { DesignDoc, ImageLayer, Layer, Size } from "../../studio/types.ts";
 import { planCrop } from "./client.ts";
-import { describeDesign, TONES, USES, type PictureContext, type Target } from "./context.ts";
+import { applyChoices, colorsOf, describeDesign, TONES, USES, type PictureContext, type Target } from "./context.ts";
 import { handleAiImage } from "./handler.server.ts";
 import { insertPicture, targetOf, type Store } from "./insert.ts";
-import { areaBeforeCrop, buildPrompt, colorName, compositionOf, FIXED_RULE } from "./prompt.ts";
+import { cutOut } from "./cutout.ts";
+import { areaBeforeCrop, buildPrompt, colorName, compositionOf, FIXED_RULE, frameName } from "./prompt.ts";
 import { closestSize } from "./provider.server.ts";
-import { spotBeside } from "../../studio/board.ts";
+import { placeInside, spotBeside } from "../../studio/board.ts";
+import { listStyles, readSaved, suggestStyle } from "./styles.ts";
 import { selectSkill, SKILLS, skillProblems } from "./skills/index.ts";
 
 type Entry = { id: string; doc: DesignDoc };
@@ -36,7 +38,7 @@ function boxOf(layer: Layer): Size {
 
 const canvas: Target = { kind: "canvas" };
 const PHOTO = "data:image/jpeg;base64,AAAA";
-const AI = { skill: "character-scene", subject: "ضبط" };
+const AI = { skill: "concept-photo", subject: "ضبط" };
 
 /* ---------- Reading a design ---------- */
 
@@ -103,12 +105,12 @@ test("every skill file is valid, listed once and has its own id", () => {
   assert.equal(new Set(ids).size, ids.length);
   const files = readdirSync(new URL("./skills/", import.meta.url)).filter((name) => name.endsWith(".json"));
   assert.deepEqual(files.map((name) => name.replace(".json", "")).sort(), [...ids].sort());
-  assert.ok(skillProblems({ ...SKILLS[0], uses: ["poster"], prompt: "{{subjekt}}" }).length >= 4);
+  assert.ok(skillProblems({ ...SKILLS[0], uses: ["poster"], prompt: "{subjekt}" }).length >= 4);
 });
 
 test("the suggested skill fits every use and tone", () => {
-  const byUse = { reel: "character-scene", cover: "character-scene", content: "product-studio", compare: "product-studio", end: "product-studio" };
-  const byTone = { color: "character-scene", dark: "product-studio", light: "technical-sketch" };
+  const byUse = { reel: "concept-photo", cover: "concept-photo", content: "product-studio", compare: "product-studio", end: "product-studio" };
+  const byTone = { color: "concept-photo", dark: "product-studio", light: "technical-sketch" };
   for (const use of USES) {
     for (const tone of TONES) {
       const want = use === "generic" ? byTone[tone] : tone === "light" && (use === "content" || use === "compare") ? "technical-sketch" : byUse[use];
@@ -130,16 +132,94 @@ const context: PictureContext = {
 };
 
 test("every prompt is filled in and forbids text", () => {
-  const subject = "ضبط {{accent}} $& ماشین";
+  const subject = "ضبط {{space}} $& ماشین";
   for (const skill of SKILLS) {
-    const prompt = buildPrompt(skill, subject, context);
+    const prompt = buildPrompt(skill.prompt, subject, context);
     assert.ok(prompt.includes(subject), "the subject is unchanged");
-    assert.equal(prompt.replace(subject, "").includes("{{"), false);
+    assert.equal(prompt.replace(subject, "").includes("{"), false);
     assert.ok(prompt.includes("vivid orange (#ee5a08)"));
     assert.ok(prompt.includes("bottom 58%"));
     assert.ok(prompt.endsWith(FIXED_RULE));
   }
   assert.match(FIXED_RULE, /no text, letters, numbers/);
+});
+
+test("tags work in the subject and in a style, and what a style leaves out is added", () => {
+  const full = buildPrompt("{Primary} and { accent }, {{frame}}, {unknown}: {subject}. {space}", "box in {primary}", context);
+  assert.ok(full.startsWith("vivid orange (#ee5a08) and pure white (#ffffff), vertical 4:5, {unknown}: box in vivid orange (#ee5a08). "));
+  assert.equal(full.split("box in").length, 2);
+
+  const short = buildPrompt("pencil drawing", "battery", context);
+  assert.match(short, /^pencil drawing\. The picture shows: "battery"\./);
+  assert.ok(short.includes("vivid orange (#ee5a08)") && short.includes("bottom 58%"));
+  assert.equal(frameName(438, 500), "vertical 4:5");
+  assert.equal(frameName(1080, 1080), "square");
+});
+
+test("a picture without a background is made on a color its subject doesn't have", () => {
+  const on = (subject: string) => buildPrompt(SKILLS[0]!.prompt, subject, context, true);
+  assert.match(on("battery"), /chroma-key green/);
+  assert.ok(!on("battery").includes("vivid orange"));
+  assert.match(on("a box in {primary}"), /a box in vivid orange/);
+  assert.match(on("جعبه سبز"), /chroma-key magenta/);
+});
+
+test("choices replace what the design says", () => {
+  const doc = template("cover");
+  const design = describeDesign(doc, boxOf, canvas);
+  assert.deepEqual(applyChoices(design, doc, { color: "auto", shape: "auto" }), design);
+  const white = applyChoices(design, doc, { color: "#ffffff", shape: "4:5" });
+  assert.deepEqual([white.mainColor, white.tone, white.accentColor, white.width, white.height], ["#ffffff", "light", "#1c1b19", 1080, 1350]);
+  assert.deepEqual(white.freeArea, design.freeArea);
+  const wide = applyChoices(design, doc, { color: "none", shape: "16:9" });
+  assert.deepEqual([wide.mainColor, wide.width, wide.height, wide.freeArea.h], [design.mainColor, 1080, 608, 1]);
+  const tall = applyChoices(design, doc, { color: "auto", shape: "9:16" });
+  assert.deepEqual([tall.width, tall.height], [759, 1349]);
+  assert.ok(colorsOf(doc).includes("#ee5a08"));
+});
+
+test("styles can be added, changed, removed and brought back", () => {
+  const none = { own: [], removed: [] };
+  assert.equal(listStyles(none).length, SKILLS.length);
+  const mine = { id: "own-1", name: "مدادی", prompt: "pencil" };
+  const change = { id: "product-studio", name: "Studio", prompt: "bright" };
+  const styles = listStyles({ own: [mine, change], removed: ["concept-photo"] });
+  assert.deepEqual(styles.map((style) => style.id), ["own-1", "product-studio", "technical-sketch", "plain-backdrop"]);
+  assert.deepEqual([styles[0]!.builtIn, styles[1]!.name, styles[1]!.changed, styles[2]!.changed], [false, "Studio", true, false]);
+  assert.equal(suggestStyle(styles, { use: "cover", tone: "color" }).id, "product-studio");
+  assert.ok(suggestStyle([], { use: "cover", tone: "color" }).prompt);
+  for (const broken of [null, "{", "[]", '{"own":[{"id":"x"},null],"removed":5}']) assert.deepEqual(readSaved(broken), none);
+});
+
+/** A dark square with a soft lower shadow, on one color. */
+function flat(color: number[], size = 40) {
+  const data = new Uint8ClampedArray(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const inside = x >= 10 && x < 30 && y >= 12 && y < 28;
+      const shadow = !inside && y >= 28 && y < 31 && x >= 10 && x < 30;
+      data.set([...(inside ? [200, 60, 50] : color.map((value) => (shadow ? value / 2 : value))), 255], (y * size + x) * 4);
+    }
+  }
+  return { data, size, at: (x: number, y: number) => [...data.slice((y * size + x) * 4, (y * size + x) * 4 + 4)] };
+}
+
+test("a flat background is removed, the subject stays as it was", () => {
+  for (const color of [[12, 240, 20], [245, 10, 240], [250, 250, 250]]) {
+    const { data, size, at } = flat(color);
+    const box = cutOut(data, size, size)!;
+    assert.equal(at(2, 2)[3], 0, String(color));
+    assert.deepEqual(at(20, 20), [200, 60, 50, 255]);
+    assert.deepEqual([box.x, box.y, box.w], [10, 12, 20]);
+  }
+  const { data, size, at } = flat([0, 255, 0]);
+  cutOut(data, size, size);
+  const shadow = at(20, 29);
+  assert.ok(shadow[3]! > 60 && shadow[3]! < 200 && Math.max(...shadow.slice(0, 3)) < 10, `a shadow stays see-through black: ${shadow}`);
+
+  // Nothing plain to remove: the picture is left for what it is.
+  const noise = Uint8ClampedArray.from({ length: 40 * 40 * 4 }, (_, index) => (index % 4 === 3 ? 255 : (index * 7919) % 256));
+  assert.equal(cutOut(noise, 40, 40), null);
 });
 
 test("colors have names and areas have sentences", () => {
@@ -201,12 +281,21 @@ test("a picture comes back as a file, with the skill that was used", async () =>
   const response = await post();
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("content-type"), "image/png");
-  assert.equal(response.headers.get("x-ducky-skill"), "character-scene");
+  assert.equal(response.headers.get("x-ducky-skill"), "concept-photo");
   assert.deepEqual(new Uint8Array(await response.arrayBuffer()), PNG);
   assert.equal(calls.length, 1);
   assert.equal(calls[0]!.url, "https://images.test/v1/images/generations");
   const sent = JSON.parse(String(calls[0]!.init.body)) as Record<string, unknown>;
   assert.deepEqual([sent.model, sent.n, sent.size], ["m", 1, "1024x1280"]);
+});
+
+test("a style of the user's own is sent as text", async () => {
+  const response = await post({ skill: "own-1", look: "soft pencil on {primary}", cutout: true, subject: "باتری", context });
+  assert.equal(response.status, 200);
+  const { prompt } = JSON.parse(String(calls[0]!.init.body)) as { prompt: string };
+  assert.match(prompt, /^soft pencil on vivid orange/);
+  assert.match(prompt, /chroma-key green/);
+  await expectError(await post({ look: "x".repeat(1501), subject: "x", context }), 400, "bad_request");
 });
 
 test("nothing is made without the right passcode", async () => {
@@ -341,6 +430,20 @@ test("a new picture lies beside the design, in one step, and changes nothing in 
   assert.ok(spotBeside(doc, { w: 438, h: 500 }, boxOf).x >= first.x + first.w);
 });
 
+test("a cut-out stands whole where the empty picture was", () => {
+  const doc = template("cover");
+  const slot = doc.layers.find((layer) => layer.name === "Picture") as ImageLayer;
+  const index = doc.layers.indexOf(slot);
+  const frame = boxOf(slot);
+  const cut = { ...slot, id: "cut", name: "box", src: PHOTO, loose: true, x: 2000, width: 1000, ai: { ...AI, cutout: true } };
+  doc.layers.push(cut);
+  assert.equal(placeInside(doc, "cut", boxOf), "cut");
+  const placed = doc.layers[index] as ImageLayer;
+  assert.deepEqual([placed.id, placed.x, placed.y, placed.height], ["cut", slot.x, slot.y, undefined]);
+  assert.ok(boxOf(placed).w <= frame.w + 1e-6 && boxOf(placed).h <= frame.h + 1e-6);
+  assert.ok(!doc.layers.some((layer) => layer.id === slot.id));
+});
+
 test("the selection says what the picture is for", () => {
   const doc = template("compare");
   const frames = doc.layers.filter((layer): layer is ImageLayer => layer.name === "Picture");
@@ -355,6 +458,8 @@ test("the selection says what the picture is for", () => {
   const cover = template("cover");
   const slot = cover.layers.find((layer) => layer.name === "Picture") as ImageLayer;
   assert.deepEqual(targetOf(cover, slot.id, boxOf), canvas);
+  cover.layers.push({ ...slot, id: "cut", src: PHOTO, width: 300, height: 200, ai: { ...AI, cutout: true } });
+  assert.deepEqual(targetOf(cover, "cut", boxOf), canvas);
   cover.layers.push({ ...slot, id: "earlier", src: PHOTO, loose: true, width: 1080, height: 1350 });
   assert.deepEqual(targetOf(cover, "earlier", boxOf), canvas);
 });

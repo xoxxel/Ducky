@@ -61,7 +61,7 @@ export function AiImageStage({ doc, view, onPlace }: { doc: DesignDoc; view: Vie
           <p dir="auto" className="absolute inset-x-0 bottom-full truncate pb-1.5 text-xs text-faint">
             {mine.subject}
           </p>
-          <div className="ai-making absolute inset-0 overflow-hidden" data-tone={mine.context.tone} style={{ background: mine.context.mainColor }}>
+          <div className="ai-making absolute inset-0 overflow-hidden" data-tone={mine.cutout ? "dark" : mine.context.tone} style={{ background: mine.cutout ? "var(--color-surface)" : mine.context.mainColor }}>
             <div className="ai-sheen" />
             <div className="ai-dots" />
           </div>

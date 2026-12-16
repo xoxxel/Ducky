@@ -1,0 +1,9 @@
+{
+  "id": "concept-photo",
+  "version": 1,
+  "name": "Concept photo",
+  "description": "Realistic studio photo built on one clever visual idea",
+  "uses": ["reel", "cover"],
+  "tones": ["color"],
+  "prompt": "A realistic, high-end studio photograph that makes one idea clear at a glance: \"{subject}\". Real objects with true proportions and natural materials, brought together in one clever, believable visual twist; nothing drawn, cute or cartoonish. Sharp detail, soft directional light and a gentle contact shadow. Small touches of {accent} are welcome. Floor and wall are one seamless, plain studio backdrop in {background}, without texture, scenery or gradient. {space}"
+}

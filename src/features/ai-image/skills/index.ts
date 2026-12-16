@@ -3,8 +3,8 @@
  * design equally well, the earlier one is suggested.
  */
 import { TONES, USES, type Tone, type Use } from "../context.ts";
-import { PROMPT_FIELDS } from "../prompt.ts";
-import characterScene from "./character-scene.json" with { type: "json" };
+import { tagsIn, TAGS } from "../prompt.ts";
+import conceptPhoto from "./concept-photo.json" with { type: "json" };
 import plainBackdrop from "./plain-backdrop.json" with { type: "json" };
 import productStudio from "./product-studio.json" with { type: "json" };
 import technicalSketch from "./technical-sketch.json" with { type: "json" };
@@ -19,7 +19,7 @@ export type Skill = {
   prompt: string;
 };
 
-export const SKILLS = [characterScene, productStudio, technicalSketch, plainBackdrop] as Skill[];
+export const SKILLS = [conceptPhoto, productStudio, technicalSketch, plainBackdrop] as Skill[];
 
 /** Fits everything, so it would win ties it shouldn't: used only when nothing else fits. */
 const LAST_RESORT = "plain-backdrop";
@@ -53,12 +53,12 @@ export function skillProblems(raw: unknown): string[] {
   };
   listed("uses", USES);
   listed("tones", TONES);
-  const fields = [...String(skill.prompt ?? "").matchAll(/{{(.*?)}}/g)].map((match) => match[1]!);
+  const fields = tagsIn(String(skill.prompt ?? ""));
   for (const field of fields) {
-    if (!(PROMPT_FIELDS as readonly string[]).includes(field)) problems.push(`prompt has an unknown field {{${field}}}`);
+    if (!(TAGS as readonly string[]).includes(field)) problems.push(`prompt has an unknown tag {${field}}`);
   }
-  for (const field of ["subject", "background", "composition"]) {
-    if (!fields.includes(field)) problems.push(`prompt doesn't use {{${field}}}`);
+  for (const field of ["subject", "background", "space"]) {
+    if (!fields.includes(field)) problems.push(`prompt doesn't use {${field}}`);
   }
   return problems;
 }

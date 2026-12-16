@@ -1,9 +1,9 @@
 {
   "id": "plain-backdrop",
-  "version": 1,
+  "version": 2,
   "name": "Plain backdrop",
   "description": "Quiet background with soft light and texture, no subject",
   "uses": ["reel", "cover", "content", "compare", "end", "generic"],
   "tones": ["color", "dark", "light"],
-  "prompt": "A quiet abstract studio backdrop in {{background}}, made to sit behind text. Only soft light falling across a smooth surface with a very fine, subtle texture; low contrast, no objects, people, parts or scenery. Its mood is loosely inspired by this idea, without showing it: \"{{subject}}\". Any brighter glow follows this layout, with light in place of a subject: {{composition}}"
+  "prompt": "A quiet abstract studio backdrop in {background}, made to sit behind text. Only soft light falling across a smooth surface with a very fine, subtle texture; low contrast, no objects, people, parts or scenery. Its mood is loosely inspired by this idea, without showing it: \"{subject}\". Any brighter glow follows this layout, with light in place of a subject: {space}"
 }

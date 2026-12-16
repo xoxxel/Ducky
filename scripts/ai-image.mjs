@@ -24,7 +24,7 @@ const USES = {
   compare: { width: 438, height: 440, free: null, theme: "light" },
   end: { width: 1080, height: 1350, free: [0.6, 0.9], theme: "orange" },
 };
-const USAGE = `Usage: npm run ai:image -- --subject "..." --out photo.jpg [--use ${Object.keys(USES).join("|")}] [--theme ${Object.keys(THEMES).join("|")}] [--skill auto] [--url ${SITE}]`;
+const USAGE = `Usage: npm run ai:image -- --subject "..." --out photo.jpg [--use ${Object.keys(USES).join("|")}] [--theme ${Object.keys(THEMES).join("|")}] [--color "#rrggbb"] [--skill auto | --look "..."] [--url ${SITE}]`;
 
 // Setting the code and returning lets open connections close; process.exit() here crashes Node on Windows.
 function fail(message) {
@@ -40,6 +40,8 @@ function readFlags() {
         use: { type: "string", default: "cover" },
         theme: { type: "string" },
         skill: { type: "string", default: "auto" },
+        look: { type: "string" },
+        color: { type: "string" },
         out: { type: "string" },
         url: { type: "string", default: process.env.DUCKY_API_URL || SITE },
       },
@@ -58,6 +60,7 @@ async function main() {
   if (!use) return fail(`bad_request: --use must be one of ${Object.keys(USES).join(", ")}.`);
   const themeName = flags.theme ?? use.theme;
   if (!Object.hasOwn(THEMES, themeName)) return fail(`bad_request: --theme must be one of ${Object.keys(THEMES).join(", ")}.`);
+  if (flags.color && !/^#[\da-f]{6}$/i.test(flags.color)) return fail("bad_request: --color must look like #ee5a08.");
   const passcode = process.env.DUCKY_PASSCODE?.trim();
   if (!passcode) return fail("bad_passcode: set DUCKY_PASSCODE in the environment first.");
 
@@ -68,7 +71,12 @@ async function main() {
     response = await fetch(`${flags.url.replace(/\/+$/, "")}/api/ai/image`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-ducky-passcode": passcode },
-      body: JSON.stringify({ skill: flags.skill, subject: flags.subject, context: { width, height, use: flags.use, ...THEMES[themeName], freeArea } }),
+      body: JSON.stringify({
+        skill: flags.skill,
+        look: flags.look,
+        subject: flags.subject,
+        context: { width, height, use: flags.use, ...THEMES[themeName], ...(flags.color && { mainColor: flags.color }), freeArea },
+      }),
     });
   } catch {
     return fail(`offline: couldn't reach ${flags.url}.`);

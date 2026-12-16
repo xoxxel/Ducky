@@ -52,6 +52,17 @@ export function spotBeside(doc: DesignDoc, size: Size, boxOf: BoxOf): Bounds {
   return { x: all.x + all.w + doc.width * 0.08, y: 0, w: size.w, h: size.h };
 }
 
+const isCutout = (layer: Layer): boolean => layer.type === "image" && !!layer.ai?.cutout;
+
+/** A picture without a background stands in a frame whole, instead of being cropped to it. */
+function standIn(slot: ImageLayer, picture: ImageLayer, boxOf: BoxOf) {
+  const frame = boxOf(slot);
+  const size = boxOf(picture);
+  const factor = Math.min(frame.w / size.w, frame.h / size.h);
+  Object.assign(picture, { x: slot.x, y: slot.y, width: picture.width * factor });
+  if (picture.height) picture.height *= factor;
+}
+
 function fillSlot(slot: ImageLayer, picture: ImageLayer, boxOf: BoxOf) {
   slot.height = boxOf(slot).h;
   slot.src = picture.src;
@@ -66,7 +77,7 @@ const contains = (layer: Layer, point: Point, boxOf: BoxOf): boolean => {
 };
 
 const isLarge = (doc: DesignDoc, layer: Layer, size: Size): boolean =>
-  layer.type === "image" && layer.rotation === 0 && size.w >= doc.width * 0.8 && size.h >= doc.height * 0.8;
+  layer.type === "image" && !isCutout(layer) && layer.rotation === 0 && size.w >= doc.width * 0.8 && size.h >= doc.height * 0.8;
 
 /** While a large picture is dragged over the design, shows it where it will end up: behind the text. */
 export function tuckBehind(doc: DesignDoc, id: string, boxOf: BoxOf) {
@@ -117,6 +128,12 @@ export function placeInside(doc: DesignDoc, id: string, boxOf: BoxOf, drop?: { a
 
   if (layer.type === "image" && !/^data:image\/svg/i.test(layer.src)) {
     const slot = drop ? slots.filter((item) => contains(item, drop.at, boxOf)).at(-1) : slots[0];
+    if (slot && isCutout(layer)) {
+      standIn(slot, layer, boxOf);
+      rest.splice(rest.indexOf(slot), 1, layer);
+      doc.layers = rest;
+      return id;
+    }
     if (slot) {
       fillSlot(slot, layer, boxOf);
       doc.layers = rest;

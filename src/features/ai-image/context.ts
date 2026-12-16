@@ -24,6 +24,12 @@ export type PictureContext = {
 /** What the picture is made for: the whole canvas, or the size of one image layer. */
 export type Target = { kind: "canvas" } | { kind: "layer"; id: string };
 
+/** What the panel lets people choose. "auto" follows the design; the "none" color has no background. */
+export const SHAPES = { "4:5": 4 / 5, "1:1": 1, "9:16": 9 / 16, "16:9": 16 / 9 } as const;
+export type Shape = "auto" | keyof typeof SHAPES;
+export type Choices = { color: string; shape: Shape };
+export const DEFAULT_CHOICES: Choices = { color: "auto", shape: "auto" };
+
 const WHOLE: Area = { x: 0, y: 0, w: 1, h: 1 };
 const DECORATION = new Set(["Number", "Number shadow", "Pattern", "Logo", "Mark", "Next", "Like", "Save"]);
 
@@ -68,6 +74,9 @@ function strengthOf(hex: string): number {
   return max === 0 ? 0 : (max - Math.min(...channels)) / max;
 }
 
+const paintsOf = (layer: Layer): (string | null | undefined)[] =>
+  layer.type === "text" ? [layer.color, layer.bg, layer.marker?.color] : layer.type === "shape" || layer.type === "group" ? [layer.fill] : [];
+
 /** The most saturated color among those used at least twice (or among all, if none is). */
 function accentOf(doc: DesignDoc, mainColor: string): string {
   const uses = new Map<string, number>();
@@ -77,8 +86,7 @@ function accentOf(doc: DesignDoc, mainColor: string): string {
   };
   for (const layer of everyLayer(doc)) {
     if (layer.hidden || DECORATION.has(layer.name)) continue;
-    if (layer.type === "text") [layer.color, layer.bg, layer.marker?.color].forEach(count);
-    else if (layer.type === "shape" || layer.type === "group") count(layer.fill);
+    paintsOf(layer).forEach(count);
   }
   const all = [...uses];
   const common = all.filter(([, times]) => times > 1);
@@ -135,4 +143,34 @@ export function describeDesign(doc: DesignDoc, boxOf: BoxOf, target: Target, pho
     accentColor: accentOf(doc, mainColor),
     freeArea: layer && !coversCanvas(doc, layer, boxOf) ? WHOLE : freeBand(doc, boxOf, use),
   };
+}
+
+/** The context after the choices made in the panel. */
+export function applyChoices(context: PictureContext, doc: DesignDoc, { color, shape }: Choices): PictureContext {
+  const next = { ...context };
+  const chosen = cleanHex(color);
+  if (chosen) {
+    next.mainColor = chosen;
+    next.tone = toneOf(chosen);
+    if (next.accentColor === chosen) next.accentColor = next.tone === "light" ? "#1c1b19" : "#ffffff";
+  }
+  if (shape !== "auto") {
+    const ratio = SHAPES[shape];
+    const width = Math.round(Math.min(doc.width, doc.height * ratio));
+    const height = Math.round(width / ratio);
+    // Another shape can't lie behind the design's text, so nothing has to stay empty.
+    if (Math.abs(width - context.width) > 2 || Math.abs(height - context.height) > 2) Object.assign(next, { width, height, freeArea: WHOLE });
+  }
+  if (color === "none") next.freeArea = WHOLE;
+  return next;
+}
+
+/** The design's own colors, the most used first. */
+export function colorsOf(doc: DesignDoc): string[] {
+  const uses = new Map<string, number>();
+  for (const color of [doc.background.color, ...everyLayer(doc).filter((layer) => !layer.hidden).flatMap(paintsOf)]) {
+    const hex = cleanHex(color);
+    if (hex) uses.set(hex, (uses.get(hex) ?? 0) + 1);
+  }
+  return [...uses].sort(([, one], [, two]) => two - one).map(([hex]) => hex);
 }

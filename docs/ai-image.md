@@ -39,6 +39,8 @@ DUCKY_PASSCODE=... npm run ai:image -- --subject "ضبط ماشین که برق 
 | `--use` | `reel`, `cover` (default), `content`, `compare` or `end` |
 | `--theme` | `orange`, `dark` or `light`. The default is the template's own |
 | `--skill` | A style's id. The default, `auto`, picks one from the use and theme |
+| `--look` | The text of a style of your own, instead of `--skill` |
+| `--color` | Primary color, such as `"#1d4ed8"`, instead of the theme's |
 | `--url` | The site to use. The default is `DUCKY_API_URL`, or the live site |
 
 It prints the file's path, or the error's code and message with a non-zero exit code. Use the file as
@@ -46,18 +48,42 @@ It prints the file's path, or the error's code and message with a non-zero exit 
 
 Every image costs money, so nothing is retried automatically.
 
+## Choices and tags
+
+The two buttons next to Create set the primary color and the shape. Both follow the design until they are
+changed. “No background” asks for the picture on one flat green or magenta, which the browser removes
+(`cutout.ts`); the subject then stands whole in an empty picture's place instead of filling it. When the
+service's background isn't plain enough to remove, the picture is kept as it is and the editor says so.
+
+A subject and a style can refer to these values. Unknown tags stay as typed.
+
+| Tag | Becomes | Where |
+|---|---|---|
+| `{primary}` | The primary color | Both |
+| `{accent}` | The design's accent color | Both |
+| `{frame}` | The shape, such as “vertical 4:5” | Both |
+| `{subject}` | What to show | Style |
+| `{background}` | The primary color, or the flat color of a picture without a background | Style |
+| `{space}` | Where the subject goes, so the design's text stays readable | Style |
+
 ## Styles
 
-Each style (“skill”) is a JSON file in `src/features/ai-image/skills`.
+In the panel, **+** adds a style. A long press, a right click or a second tap on a style opens its menu:
+edit, duplicate, remove. A style only needs to say how the picture looks; the subject, the background
+and the empty space are added when it doesn't mention them. Removed built-in styles come back with
+“Bring back removed styles” under **+**. All this is kept in the browser or app it was done in, and
+isn't shared between devices.
+
+The built-in styles (“skills”) are JSON files in `src/features/ai-image/skills`.
 
 | `id` | Look | Suggested for |
 |---|---|---|
-| `character-scene` | Car parts as 3D cartoon characters | `reel`, `cover`; colored backgrounds |
+| `concept-photo` | Realistic photo built on one visual idea | `reel`, `cover`; colored backgrounds |
 | `product-studio` | Realistic close-up photo in low light | `content`, `compare`, `end`; dark or colored |
 | `technical-sketch` | Pencil drawing on white | `content`, `compare`; light |
 | `plain-backdrop` | Soft background without a subject | Only when nothing else fits |
 
-To add one, copy a file, change it, and add it to `SKILLS` in `skills/index.ts`. A matching use counts
-twice as much as a matching tone, and the earlier style wins a tie. The prompt must contain
-`{{subject}}`, `{{background}}` and `{{composition}}`, and may contain `{{accent}}`. The rule against
-text, logos and frames is added to every prompt. `npm test` checks the files.
+To add a built-in one, copy a file, change it, and add it to `SKILLS` in `skills/index.ts`. A matching use
+counts twice as much as a matching tone, and the earlier style wins a tie. The prompt must contain
+`{subject}`, `{background}` and `{space}`. The rule against text, logos and frames is added to every
+prompt. `npm test` checks the files.
