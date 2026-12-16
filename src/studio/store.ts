@@ -30,7 +30,7 @@ import type {
   TextLayer,
 } from "@/studio/types";
 
-export type Sheet = "none" | "layers" | "inspect";
+export type Sheet = "none" | "inspect";
 
 type StudioState = {
   booted: boolean;

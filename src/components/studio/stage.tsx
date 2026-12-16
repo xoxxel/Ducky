@@ -20,6 +20,8 @@ import {
 import { fontStack } from "@/studio/fonts";
 import { readImageFile } from "@/studio/images";
 import { useColorSampler } from "@/components/studio/color-sampler";
+import { StageCorners } from "@/components/studio/stage-corners";
+import { AiImageStage } from "@/features/ai-image";
 import { LayerMenu } from "@/components/studio/layer-menu";
 import { onAssets } from "@/studio/images";
 import { groupLayout, hitTest, measure, renderDocument } from "@/studio/render";
@@ -80,6 +82,8 @@ export function Stage() {
   const fontsEpoch = useStudio((state) => state.fontsEpoch);
   const drawRef = useRef<() => void>(() => {});
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [zoomShown, setZoomShown] = useState(false);
+  const zoomTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastLongPress = useRef(0);
 
@@ -658,6 +662,12 @@ export function Stage() {
     fitted.current = false;
   }
 
+  function showZoom() {
+    if (zoomTimer.current) clearTimeout(zoomTimer.current);
+    zoomTimer.current = setTimeout(() => setZoomShown(false), 1600);
+    setZoomShown(true);
+  }
+
   function updatePinch() {
     const drag = dragRef.current;
     const current = useStudio.getState().doc;
@@ -667,6 +677,7 @@ export function Stage() {
     const second = points[1];
     if (!first || !second) return;
     const mid = { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 };
+    showZoom();
     const zoom = clampZoom(drag.zoom * (Math.hypot(first.x - second.x, first.y - second.y) / drag.span));
     const vp = viewport();
     setView(
@@ -745,6 +756,7 @@ export function Stage() {
     >
       <canvas
         ref={canvasRef}
+        data-stage
         className="absolute inset-0 h-full w-full"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -785,6 +797,8 @@ export function Stage() {
           </div>
         </div>
       ) : null}
+      {doc ? <AiImageStage doc={doc} view={view} /> : null}
+      <StageCorners />
       {menu ? (
         <LayerMenu
           layerId={menu.id}
@@ -793,7 +807,22 @@ export function Stage() {
           onClose={() => setMenu(null)}
         />
       ) : null}
-      <div className="absolute right-3 top-3 z-20 flex items-center gap-1 rounded-md bg-surface/95 px-1 shadow-ring backdrop-blur-sm lg:bottom-3 lg:left-1/2 lg:right-auto lg:top-auto lg:-translate-x-1/2">
+      {/* Phones zoom with two fingers: the value shows while it changes, and a tap on it fits the design again. */}
+      {zoomShown ? (
+        <button
+          type="button"
+          aria-label="Fit canvas"
+          onClick={() => {
+            fit();
+            setZoomShown(false);
+          }}
+          className="absolute left-1/2 top-3 z-20 flex h-9 -translate-x-1/2 items-center gap-1.5 rounded-full bg-bg/85 px-3 text-xs tabular-nums text-fg shadow-ring backdrop-blur-sm after:absolute after:-inset-1 lg:hidden"
+        >
+          {Math.round(view.zoom * 100)}%
+          <Maximize className="size-3 text-muted" aria-hidden="true" />
+        </button>
+      ) : null}
+      <div className="absolute bottom-3 left-1/2 z-20 hidden -translate-x-1/2 items-center gap-1 rounded-md bg-surface/95 px-1 shadow-ring backdrop-blur-sm lg:flex">
         <button type="button" aria-label="Zoom out" onClick={() => zoomBy(1 / 1.15)} className="flex size-10 items-center justify-center text-muted hover:text-fg">
           <Minus className="size-4" />
         </button>

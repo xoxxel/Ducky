@@ -1,0 +1,63 @@
+/* Shown over the place a picture is being made for. Only opacity and positions move. */
+.ai-making {
+  --ai-ink: 255 255 255;
+  box-shadow: inset 0 0 0 1.5px rgb(var(--ai-ink) / 0.35);
+}
+.ai-making[data-tone="light"] {
+  --ai-ink: 28 27 25;
+}
+
+.ai-dots,
+.ai-dots::before,
+.ai-sheen {
+  position: absolute;
+  inset: 0;
+}
+.ai-dots {
+  mask-image: radial-gradient(circle, #000 1.1px, transparent 1.7px);
+  mask-size: 13px 13px;
+  background: rgb(var(--ai-ink) / 0.16);
+}
+/* A soft diagonal wave that lights the dots as it passes. */
+.ai-dots::before {
+  content: "";
+  background: linear-gradient(115deg, transparent 32%, rgb(var(--ai-ink) / 0.95) 50%, transparent 68%);
+  background-size: 300% 100%;
+  background-position: 50% 0;
+}
+.ai-sheen {
+  background: linear-gradient(115deg, transparent 25%, rgb(var(--ai-ink) / 0.14) 50%, transparent 75%);
+  background-size: 300% 100%;
+  background-position: 50% 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ai-dots::before,
+  .ai-sheen {
+    animation: ai-wave 3.2s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+  }
+  .ai-sparkle {
+    animation: ai-breathe 1.6s ease-in-out infinite alternate;
+  }
+  .ai-enter {
+    animation: ai-enter 0.35s ease-out;
+  }
+  .ai-pill {
+    animation: ai-pill 0.3s ease-out;
+  }
+}
+
+@keyframes ai-wave {
+  from { background-position: 100% 0; }
+  to { background-position: 0% 0; }
+}
+@keyframes ai-breathe {
+  from { opacity: 0.45; transform: scale(0.88) rotate(-8deg); }
+  to { opacity: 1; transform: scale(1.06) rotate(8deg); }
+}
+@keyframes ai-enter {
+  from { opacity: 0; }
+}
+@keyframes ai-pill {
+  from { opacity: 0; translate: 0 6px; }
+}

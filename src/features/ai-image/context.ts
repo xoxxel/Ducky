@@ -20,8 +20,8 @@ export type PictureContext = {
   freeArea: Area;
 };
 
-/** The whole canvas, its background, or the frame of one image layer. */
-export type Target = { kind: "canvas" } | { kind: "background" } | { kind: "layer"; id: string };
+/** The whole canvas, or the frame of one image layer. */
+export type Target = { kind: "canvas" } | { kind: "layer"; id: string };
 export type BoxOf = (layer: Layer) => Size;
 
 const WHOLE: Area = { x: 0, y: 0, w: 1, h: 1 };

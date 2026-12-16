@@ -3,26 +3,25 @@ import { uid } from "../../studio/palette.ts";
 import type { DesignDoc, ImageLayer } from "../../studio/types.ts";
 import { coversCanvas, imageLayer, purposeOf, type BoxOf, type Target } from "./context.ts";
 
-/** What the person pressed. */
-export type Source = { from: "toolbar" } | { from: "background" } | { from: "layer"; id: string };
-
 /** The part of the studio store this file needs. */
 export type Store = {
   doc: DesignDoc | null;
   endGesture: () => void;
   patchDoc: (fn: (doc: DesignDoc) => void, history?: boolean) => void;
-  setBackgroundImage: (src: string | null) => void;
-  select: (id: string | null) => void;
 };
 
 /** The drawing a template shows until it gets a real picture. */
 const isEmptySlot = (layer: DesignDoc["layers"][number]): layer is ImageLayer =>
   layer.type === "image" && layer.name === "Picture" && /^data:image\/svg\+xml[;,]/i.test(layer.src);
 
-export function targetOf(doc: DesignDoc, source: Source, boxOf: BoxOf): Target {
-  if (source.from === "background") return { kind: "background" };
-  if (source.from === "layer" && imageLayer(doc, source.id)) return { kind: "layer", id: source.id };
-  if (purposeOf(doc) === "compare") {
+const isPhoto = (layer: ImageLayer) => /^data:image\/(?!svg)/i.test(layer.src);
+
+/** A selected photo or empty frame is filled in place; otherwise the picture fills the canvas. */
+export function targetOf(doc: DesignDoc, selectedId: string | null, boxOf: BoxOf): Target {
+  const framed = purposeOf(doc) === "compare";
+  const selected = selectedId ? imageLayer(doc, selectedId) : null;
+  if (selected && (isPhoto(selected) || (framed && isEmptySlot(selected)))) return { kind: "layer", id: selected.id };
+  if (framed) {
     const empty = doc.layers.find(isEmptySlot);
     if (empty) return { kind: "layer", id: empty.id };
   }
@@ -36,10 +35,6 @@ export function insertPicture(store: Store, target: Target, src: string, ai: { s
   if (!store.doc || (target.kind === "layer" && !imageLayer(store.doc, target.id))) return false;
   // An open edit, such as a focused text field, would otherwise swallow this step.
   store.endGesture();
-  if (target.kind === "background") {
-    store.setBackgroundImage(src);
-    return true;
-  }
   if (target.kind === "layer") {
     store.patchDoc((doc) => {
       const layer = imageLayer(doc, target.id);
@@ -50,13 +45,11 @@ export function insertPicture(store: Store, target: Target, src: string, ai: { s
       delete layer.strokeWidth;
       delete layer.icon;
     }, true);
-    store.select(target.id);
     return true;
   }
-  const id = uid();
   store.patchDoc((doc) => {
     const layer: ImageLayer = {
-      id,
+      id: uid(),
       name: "AI image",
       type: "image",
       src,
@@ -74,6 +67,5 @@ export function insertPicture(store: Store, target: Target, src: string, ai: { s
     const slot = doc.layers.findIndex(isEmptySlot);
     doc.layers.splice(Math.max(0, slot), slot < 0 ? 0 : 1, layer);
   }, true);
-  store.select(id);
   return true;
 }

@@ -30,7 +30,8 @@ function editLayer(id: string) {
   state.setSheet("inspect");
 }
 
-export function LayersPanel() {
+/** `compact` is the tree in the corner of a phone: only the selected layer shows its actions. */
+export function LayersPanel({ compact = false }: { compact?: boolean }) {
   const doc = useStudio((state) => state.doc);
   const selectedId = useStudio((state) => state.selectedId);
   const select = useStudio((state) => state.select);
@@ -49,35 +50,37 @@ export function LayersPanel() {
         <span className="text-xs tabular-nums text-faint">{doc.layers.length}</span>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-        <button
-          type="button"
-          onClick={() => select(null)}
-          className={
-            selectedId
-              ? "mb-1 flex h-10 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-muted hover:bg-elevated"
-              : "mb-1 flex h-10 w-full items-center gap-2 rounded-md bg-elevated px-2 text-left text-sm text-fg"
-          }
-        >
-          <Square className="size-4 text-faint" />
-          Canvas
-        </button>
+        {compact ? null : (
+          <button
+            type="button"
+            onClick={() => select(null)}
+            className={
+              selectedId
+                ? "mb-1 flex h-10 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-muted hover:bg-elevated"
+                : "mb-1 flex h-10 w-full items-center gap-2 rounded-md bg-elevated px-2 text-left text-sm text-fg"
+            }
+          >
+            <Square className="size-4 text-faint" />
+            Canvas
+          </button>
+        )}
         {rows.length === 0 ? (
           <p className="px-2 py-6 text-center text-sm text-muted">No layers yet</p>
         ) : (
           rows.map((layer) => (
             <div key={layer.id}>
-              <LayerRow layer={layer} selected={layer.id === selectedId} onMenu={openMenu} />
+              <LayerRow layer={layer} selected={layer.id === selectedId} compact={compact} onMenu={openMenu} />
               {layer.type === "group" && layer.children.length > 0 ? (
                 <div className="mb-1 ml-4 border-l border-line pl-1">
                   {layer.children.map((child) => (
-                    <LayerRow key={child.id} layer={child} selected={child.id === selectedId} nested onMenu={openMenu} />
+                    <LayerRow key={child.id} layer={child} selected={child.id === selectedId} compact={compact} nested onMenu={openMenu} />
                   ))}
                 </div>
               ) : null}
             </div>
           ))
         )}
-        {rows.length > 0 ? (
+        {rows.length > 0 && !compact ? (
           <p className="px-2 pt-2 text-xs leading-relaxed text-faint">
             {coarsePointer() ? "Tap the pencil to edit. Long-press a layer for more options." : "Right-click a layer for more options."}
           </p>
@@ -102,11 +105,13 @@ function LayerRow({
   layer,
   selected,
   nested = false,
+  compact,
   onMenu,
 }: {
   layer: Layer;
   selected: boolean;
   nested?: boolean;
+  compact: boolean;
   onMenu: (id: string, x: number, y: number) => void;
 }) {
   const select = useStudio((state) => state.select);
@@ -148,6 +153,58 @@ function LayerRow({
     if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > MOVE_TOLERANCE) cancelPress();
   }
 
+  const actions = (
+    <>
+      <button
+        type="button"
+        aria-label={`Edit ${layer.name}`}
+        title="Edit"
+        onClick={(event) => {
+          event.stopPropagation();
+          editLayer(layer.id);
+        }}
+        // On desktop the settings panel is always visible, so this is only for the phone sheet.
+        className="flex size-9 shrink-0 items-center justify-center rounded-md text-muted hover:text-fg lg:hidden"
+      >
+        <Pencil className="size-4" />
+      </button>
+      <button
+        type="button"
+        aria-label={nested ? "Move up in block" : "Bring forward"}
+        onClick={(event) => {
+          event.stopPropagation();
+          reorder(layer.id, upDirection);
+        }}
+        className="flex size-9 shrink-0 items-center justify-center text-faint hover:text-fg"
+      >
+        <ChevronUp className="size-4" />
+      </button>
+      <button
+        type="button"
+        aria-label={nested ? "Move down in block" : "Send backward"}
+        onClick={(event) => {
+          event.stopPropagation();
+          reorder(layer.id, upDirection === 1 ? -1 : 1);
+        }}
+        className="flex size-9 shrink-0 items-center justify-center text-faint hover:text-fg"
+      >
+        <ChevronDown className="size-4" />
+      </button>
+      <button
+        type="button"
+        aria-label={layer.locked ? "Unlock layer" : "Lock layer"}
+        aria-pressed={layer.locked}
+        onClick={(event) => {
+          event.stopPropagation();
+          toggleLock(layer.id);
+        }}
+        className={cx("flex size-9 shrink-0 items-center justify-center", layer.locked ? "text-fg" : "text-faint hover:text-fg")}
+      >
+        {layer.locked ? <Lock className="size-4" /> : <LockOpen className="size-4" />}
+      </button>
+    </>
+  );
+
   return (
     <div
       onClick={() => {
@@ -170,6 +227,7 @@ function LayerRow({
       }}
       className={cx(
         "mb-1 flex select-none items-center gap-1 rounded-md px-1 [-webkit-touch-callout:none]",
+        compact && "flex-wrap",
         selected ? "bg-elevated" : "hover:bg-surface",
       )}
     >
@@ -186,7 +244,7 @@ function LayerRow({
       </button>
       <Mark layer={layer} />
       {touch ? (
-        <span className={cx("min-w-0 flex-1 truncate py-2.5 text-sm", layer.hidden ? "text-faint" : "text-fg")}>{layer.name}</span>
+        <span className={cx("min-w-0 flex-1 truncate py-2.5 pr-2 text-sm", layer.hidden ? "text-faint" : "text-fg")}>{layer.name}</span>
       ) : (
         <input
           value={layer.name}
@@ -200,53 +258,12 @@ function LayerRow({
           className="h-9 min-w-0 flex-1 bg-transparent text-sm text-fg outline-none"
         />
       )}
-      <button
-        type="button"
-        aria-label={`Edit ${layer.name}`}
-        title="Edit"
-        onClick={(event) => {
-          event.stopPropagation();
-          editLayer(layer.id);
-        }}
-        // On desktop the settings panel is always visible, so this is only for the phone sheet.
-        className="flex size-9 shrink-0 items-center justify-center rounded-md text-muted hover:text-fg lg:hidden"
-      >
-        <Pencil className="size-4" />
-      </button>
-      <button
-        type="button"
-        aria-label={nested ? "Move up in block" : "Bring forward"}
-        onClick={(event) => {
-          event.stopPropagation();
-          reorder(layer.id, upDirection);
-        }}
-        className="flex size-8 shrink-0 items-center justify-center text-faint hover:text-fg"
-      >
-        <ChevronUp className="size-4" />
-      </button>
-      <button
-        type="button"
-        aria-label={nested ? "Move down in block" : "Send backward"}
-        onClick={(event) => {
-          event.stopPropagation();
-          reorder(layer.id, upDirection === 1 ? -1 : 1);
-        }}
-        className="flex size-8 shrink-0 items-center justify-center text-faint hover:text-fg"
-      >
-        <ChevronDown className="size-4" />
-      </button>
-      <button
-        type="button"
-        aria-label={layer.locked ? "Unlock layer" : "Lock layer"}
-        aria-pressed={layer.locked}
-        onClick={(event) => {
-          event.stopPropagation();
-          toggleLock(layer.id);
-        }}
-        className={cx("flex size-8 shrink-0 items-center justify-center", layer.locked ? "text-fg" : "text-faint hover:text-fg")}
-      >
-        {layer.locked ? <Lock className="size-4" /> : <LockOpen className="size-4" />}
-      </button>
+      {compact ? (
+        layer.locked && !selected ? <Lock className="mr-2 size-3.5 shrink-0 text-faint" aria-label="Locked" /> : null
+      ) : (
+        actions
+      )}
+      {compact && selected ? <div className="flex w-full justify-between pb-0.5 pl-9 pr-1">{actions}</div> : null}
     </div>
   );
 }

@@ -4,6 +4,9 @@ The AI button in the editor, and `npm run ai:image`, make a picture that fits a 
 colors, and empty space where the text is. All the code is in `src/features/ai-image`; the rest of
 the app only imports its `index.ts`.
 
+A selected photo, or an empty frame of a comparison, is filled in place; otherwise the picture covers
+the design behind its text. The canvas shows the progress there, and the picture is one undo step.
+
 ## Setup
 
 Four variables, on the server only. While any of them is empty the feature is off.

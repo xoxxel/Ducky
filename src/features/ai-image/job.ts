@@ -2,27 +2,31 @@
 import { create } from "zustand";
 import { averageColor, cropPicture, isConfigured, readPasscode, RequestError, requestPicture, savePasscode } from "@/features/ai-image/client";
 import { describeDesign, imageLayer, type PictureContext, type Target } from "@/features/ai-image/context";
-import { insertPicture, targetOf, type Source } from "@/features/ai-image/insert";
+import { insertPicture, targetOf } from "@/features/ai-image/insert";
 import { getImage, whenDecoded } from "@/studio/images";
 import { measure } from "@/studio/render";
 import { useStudio } from "@/studio/store";
 import type { DesignDoc } from "@/studio/types";
 
 type Draft = { subject: string; skill: string; designId: string | null; place: string; done: boolean };
+export type Job = { startedAt: number; designId: string; target: Target; context: PictureContext; controller: AbortController };
+export type Notice = { kind: "ready" | "error"; text: string; designId: string };
 type AiImageState = {
-  /** What the open panel is for; null = closed. */
-  source: Source | null;
+  open: boolean;
   draft: Draft;
-  job: { startedAt: number; designId: string; controller: AbortController } | null;
+  job: Job | null;
+  /** How the last picture went; shown on the canvas until it is dismissed. */
+  notice: Notice | null;
   error: string | null;
   needsPasscode: boolean;
   configured: boolean;
 };
 
 export const useAiImage = create<AiImageState>(() => ({
-  source: null,
+  open: false,
   draft: { subject: "", skill: "auto", designId: null, place: "", done: true },
   job: null,
+  notice: null,
   error: null,
   needsPasscode: false,
   configured: true,
@@ -32,33 +36,44 @@ const { getState: get, setState: set } = useAiImage;
 
 /** Closing the editor closes the panel too, or it would reappear with the next design. */
 useStudio.subscribe((state) => {
-  if (!state.doc && get().source) set({ source: null });
+  if (!state.doc && (get().open || get().notice)) set({ open: false, notice: null });
 });
 
-export function planPicture(doc: DesignDoc, source: Source): { target: Target; context: PictureContext } {
-  const target = targetOf(doc, source, measure);
+/** Called right before the design changes, so the canvas can fade from the old drawing to the new one. */
+let beforeInsert: (() => void) | null = null;
+export function onBeforeInsert(callback: () => void): () => void {
+  beforeInsert = callback;
+  return () => {
+    if (beforeInsert === callback) beforeInsert = null;
+  };
+}
+
+export function planPicture(doc: DesignDoc, selectedId: string | null): { target: Target; context: PictureContext } {
+  const target = targetOf(doc, selectedId, measure);
   const photo = doc.background.image;
   return { target, context: describeDesign(doc, measure, target, photo ? averageColor(getImage(photo)) : null) };
 }
 
-export function openPanel(source: Source) {
-  const doc = useStudio.getState().doc;
+export function openPanel() {
+  const { doc, selectedId } = useStudio.getState();
   if (!doc) return;
   void isConfigured().then((configured) => set({ configured }));
   const { draft, job } = get();
-  if (job) return set({ source });
+  set({ open: true, notice: null });
+  if (job) return;
 
-  const target = targetOf(doc, source, measure);
+  const target = targetOf(doc, selectedId, measure);
   const place = target.kind === "layer" ? target.id : target.kind;
   const unfinished = !draft.done && draft.designId === doc.id;
-  set({ source, needsPasscode: !readPasscode() });
+  set({ needsPasscode: !readPasscode() });
   if (unfinished && draft.place === place) return;
   const made = target.kind === "layer" ? imageLayer(doc, target.id)?.ai : undefined;
   const next = made ? { subject: String(made.subject ?? ""), skill: String(made.skill ?? "auto") } : unfinished ? draft : { subject: "", skill: "auto" };
   set({ draft: { subject: next.subject, skill: next.skill, designId: doc.id, place, done: false }, error: null });
 }
 
-export const closePanel = () => set({ source: null });
+export const closePanel = () => set({ open: false });
+export const dismissNotice = () => set({ notice: null });
 
 export const editDraft = (patch: Partial<Pick<Draft, "subject" | "skill">>) =>
   set((state) => ({ draft: { ...state.draft, ...patch, done: false } }));
@@ -68,22 +83,31 @@ export function cancelPicture() {
   set({ job: null });
 }
 
-/** `typedPasscode` is what is in the passcode field, when it is shown. */
-export async function makePicture(typedPasscode: string | null, onAdded: () => void) {
+/**
+ * Makes a picture. The panel closes at once and the canvas shows the progress.
+ * `typedPasscode` is what is in the passcode field, when it is shown.
+ */
+export async function makePicture(typedPasscode: string | null) {
   const studio = useStudio.getState();
-  const { source, job, draft } = get();
+  const { job, draft } = get();
   const doc = studio.doc;
   const subject = draft.subject.trim();
-  if (!doc || !source || job || !subject) return;
+  if (!doc || job || !subject) return;
 
   const passcode = typedPasscode?.trim() || readPasscode();
-  const { target, context } = planPicture(doc, source);
+  const { target, context } = planPicture(doc, studio.selectedId);
   const controller = new AbortController();
-  set({ job: { startedAt: Date.now(), designId: doc.id, controller }, error: null });
+  // Handles around the empty slot would sit on top of the progress.
+  if (target.kind === "canvas") studio.select(null);
+  set({ open: false, notice: null, error: null, job: { startedAt: Date.now(), designId: doc.id, target, context, controller } });
 
-  const fail = (message: string) => {
+  const fail = (message: string, reopen = false) => {
+    const here = useStudio.getState().doc?.id === doc.id;
     set({ job: null, error: message });
-    if (!get().source) studio.showToast(message);
+    if (get().open) return;
+    if (!here) studio.showToast(message);
+    else if (reopen) set({ open: true });
+    else set({ notice: { kind: "error", text: message, designId: doc.id } });
   };
   try {
     const made = await requestPicture({ skill: draft.skill, subject, context }, passcode, controller.signal);
@@ -100,24 +124,31 @@ export async function makePicture(typedPasscode: string | null, onAdded: () => v
       await whenDecoded(src);
       if (controller.signal.aborted) return;
       const store = useStudio.getState();
-      added = store.doc?.id === doc.id && insertPicture(store, target, src, { skill: made.skill, subject });
+      if (store.doc?.id === doc.id) {
+        beforeInsert?.();
+        added = insertPicture(store, target, src, { skill: made.skill, subject });
+      }
     }
     if (controller.signal.aborted) return;
     if (!added) {
       const closed = useStudio.getState().doc?.id !== doc.id;
       return fail(closed ? "The image wasn’t added, because its design was closed." : "The image wasn’t added, because its place was removed.");
     }
-    set((state) => ({ job: null, draft: { ...state.draft, done: true } }));
-    studio.showToast("Image added");
-    onAdded();
+    set((state) => ({
+      open: false,
+      job: null,
+      notice: { kind: "ready", text: "Image ready", designId: doc.id },
+      draft: { ...state.draft, done: true },
+    }));
   } catch (error) {
     if (controller.signal.aborted) return;
     const known = error instanceof RequestError ? error : null;
-    if (known?.code === "bad_passcode") {
+    const passcodeWrong = known?.code === "bad_passcode";
+    if (passcodeWrong) {
       savePasscode(null);
       set({ needsPasscode: true });
     }
     if (known?.code === "not_configured") set({ configured: false });
-    fail(known?.message ?? "Couldn’t read the picture. Try again.");
+    fail(known?.message ?? "Couldn’t read the picture. Try again.", passcodeWrong || known?.code === "not_configured");
   }
 }

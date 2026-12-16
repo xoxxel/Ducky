@@ -71,7 +71,7 @@ test("the free area is where the template has its picture", () => {
 
 test("a frame is free everywhere, a picture that fills the canvas is not", () => {
   const doc = template("compare");
-  const frame = targetOf(doc, { from: "toolbar" }, boxOf);
+  const frame = targetOf(doc, null, boxOf);
   assert.equal(frame.kind, "layer");
   const context = describeDesign(doc, boxOf, frame);
   assert.deepEqual(context.freeArea, { x: 0, y: 0, w: 1, h: 1 });
@@ -80,15 +80,15 @@ test("a frame is free everywhere, a picture that fills the canvas is not", () =>
   const cover = template("cover");
   const { store, state } = fakeStore(cover);
   insertPicture(store, canvas, PHOTO, AI);
-  const again = targetOf(state.doc, { from: "toolbar" }, boxOf);
-  assert.deepEqual(again, { kind: "layer", id: state.selected });
+  const again = targetOf(state.doc, null, boxOf);
+  assert.deepEqual(again, { kind: "layer", id: state.doc.layers.find((layer) => layer.name === "AI image")!.id });
   assert.deepEqual(describeDesign(state.doc, boxOf, again).freeArea, describeDesign(cover, boxOf, canvas).freeArea);
 });
 
 test("a background photo gives the main color, and hidden layers don't count", () => {
   const doc = template("cover");
   doc.background.image = PHOTO;
-  const context = describeDesign(doc, boxOf, { kind: "background" }, "#101010");
+  const context = describeDesign(doc, boxOf, canvas, "#101010");
   assert.equal(context.mainColor, "#101010");
   assert.equal(context.tone, "dark");
   for (const layer of doc.layers) layer.hidden = true;
@@ -318,7 +318,7 @@ test("only the Android app may call from another address", async () => {
 /* ---------- Putting the picture in the design ---------- */
 
 function fakeStore(doc: DesignDoc) {
-  const state = { doc: structuredClone(doc), steps: 0, selected: null as string | null, background: null as string | null };
+  const state = { doc: structuredClone(doc), steps: 0 };
   const store: Store = {
     doc: state.doc,
     endGesture: () => {},
@@ -326,11 +326,6 @@ function fakeStore(doc: DesignDoc) {
       fn(state.doc);
       if (history) state.steps += 1;
     },
-    setBackgroundImage: (src) => {
-      state.background = src;
-      state.steps += 1;
-    },
-    select: (id) => (state.selected = id),
   };
   return { state, store };
 }
@@ -345,7 +340,6 @@ test("a full-canvas picture takes the empty slot's place in one step", () => {
   assert.equal(state.doc.layers.length, before.layers.length);
   const layer = state.doc.layers[index] as ImageLayer;
   assert.deepEqual([layer.name, layer.x, layer.y, layer.width, layer.ai], ["AI image", 540, 675, 1080, AI]);
-  assert.equal(state.selected, layer.id);
 });
 
 test("without an empty slot it goes to the very back", () => {
@@ -360,7 +354,7 @@ test("without an empty slot it goes to the very back", () => {
 test("a frame keeps its place, width and corners", () => {
   const before = template("compare");
   const { state, store } = fakeStore(before);
-  const first = targetOf(state.doc, { from: "toolbar" }, boxOf) as { kind: "layer"; id: string };
+  const first = targetOf(state.doc, null, boxOf) as { kind: "layer"; id: string };
   insertPicture(store, first, PHOTO, AI);
   assert.equal(state.steps, 1);
   const old = before.layers.find((layer) => layer.id === first.id) as ImageLayer;
@@ -369,17 +363,25 @@ test("a frame keeps its place, width and corners", () => {
   assert.equal(now.src, PHOTO);
 
   // The next one goes to the other frame, and then to the whole canvas.
-  const second = targetOf(state.doc, { from: "toolbar" }, boxOf) as { kind: "layer"; id: string };
+  const second = targetOf(state.doc, null, boxOf) as { kind: "layer"; id: string };
   assert.notEqual(second.id, first.id);
   insertPicture(store, second, PHOTO, AI);
-  assert.deepEqual(targetOf(state.doc, { from: "toolbar" }, boxOf), canvas);
+  assert.deepEqual(targetOf(state.doc, null, boxOf), canvas);
   assert.equal(insertPicture(store, { kind: "layer", id: "gone" }, PHOTO, AI), false);
 });
 
-test("a background picture is one step too", () => {
-  const { state, store } = fakeStore(template("end"));
-  insertPicture(store, { kind: "background" }, PHOTO, AI);
-  assert.deepEqual([state.background, state.steps], [PHOTO, 1]);
+test("a selected photo or frame is filled, other selections are ignored", () => {
+  const doc = template("compare");
+  const frames = doc.layers.filter((layer): layer is ImageLayer => layer.name === "Picture");
+  assert.deepEqual(targetOf(doc, frames[1]!.id, boxOf), { kind: "layer", id: frames[1]!.id });
+  frames.forEach((frame) => (frame.src = PHOTO));
+  assert.deepEqual(targetOf(doc, frames[0]!.id, boxOf), { kind: "layer", id: frames[0]!.id });
+  for (const name of ["Logo", "Title", "Card 1"]) {
+    assert.deepEqual(targetOf(doc, doc.layers.find((layer) => layer.name === name)!.id, boxOf), canvas, name);
+  }
+  // Elsewhere the empty slot stands for a picture behind the whole design.
+  const cover = template("cover");
+  assert.deepEqual(targetOf(cover, cover.layers.find((layer) => layer.name === "Picture")!.id, boxOf), canvas);
 });
 
 test("pictures are cropped to the exact shape, never stretched", () => {
