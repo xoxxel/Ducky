@@ -14,6 +14,8 @@ export type LayerBase = {
   locked: boolean;
   hidden: boolean;
   shadow: boolean;
+  /** Lies beside the design: shown in the editor, left out of exports (see board.ts). */
+  loose?: boolean;
 };
 
 export type TextLayer = LayerBase & {
@@ -57,6 +59,8 @@ export type ImageLayer = LayerBase & {
   type: "image";
   src: string;
   width: number;
+  /** Makes the layer a frame of this height: the picture fills it and is cut off at its edges. */
+  height?: number;
   radius: number;
   tint?: string;
   /**

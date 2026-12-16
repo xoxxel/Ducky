@@ -59,22 +59,38 @@ export function clampPan(
   view: View,
   doc: { width: number; height: number },
   viewport: Viewport,
+  bounds: { x: number; y: number; w: number; h: number } = { x: 0, y: 0, w: doc.width, h: doc.height },
 ): View {
-  const boardW = doc.width * view.zoom;
-  const boardH = doc.height * view.zoom;
   const margin = 72;
-  let left = viewport.w / 2 + view.panX - boardW / 2;
-  let top = viewport.h / 2 + view.panY - boardH / 2;
-  const minLeft = margin - boardW;
+  // Where the left and top edges of `bounds` are when nothing is panned.
+  const homeLeft = viewport.w / 2 + (bounds.x - doc.width / 2) * view.zoom;
+  const homeTop = viewport.h / 2 + (bounds.y - doc.height / 2) * view.zoom;
+  let left = homeLeft + view.panX;
+  let top = homeTop + view.panY;
+  const minLeft = margin - bounds.w * view.zoom;
   const maxLeft = viewport.w - margin;
-  const minTop = margin - boardH;
+  const minTop = margin - bounds.h * view.zoom;
   const maxTop = viewport.h - margin;
   left = Math.min(maxLeft, Math.max(minLeft, left));
   top = Math.min(maxTop, Math.max(minTop, top));
   return {
     zoom: view.zoom,
-    panX: left - viewport.w / 2 + boardW / 2,
-    panY: top - viewport.h / 2 + boardH / 2,
+    panX: left - homeLeft,
+    panY: top - homeTop,
+  };
+}
+
+/** The view that shows all of `bounds`, as large as possible. */
+export function fitBounds(
+  viewport: Viewport,
+  doc: { width: number; height: number },
+  bounds: { x: number; y: number; w: number; h: number },
+): View {
+  const zoom = fitZoom(viewport, { width: bounds.w, height: bounds.h });
+  return {
+    zoom,
+    panX: -(bounds.x + bounds.w / 2 - doc.width / 2) * zoom,
+    panY: -(bounds.y + bounds.h / 2 - doc.height / 2) * zoom,
   };
 }
 

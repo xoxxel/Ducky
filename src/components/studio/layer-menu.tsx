@@ -8,7 +8,7 @@ import {
   Group,
   Image as ImageIcon,
   LibraryBig,
-  LogOut,
+  LogIn, LogOut,
   Palette,
   Pencil,
   Plus,
@@ -127,6 +127,7 @@ export function LayerMenu({
               <span className="min-w-0 truncate font-medium text-fg">{layer.name}</span>
               {parent ? <span className="ml-auto shrink-0 truncate text-faint">in {parent.name}</span> : null}
             </div>
+            {layer.loose ? <MenuItem icon={<LogIn className="size-4 text-accent" />} label="Place in the design" onClick={() => run(() => store().placeLayer(layer.id))} /> : null}
             {layer.type === "group" ? (
               <>
                 <MenuItem icon={<Palette className="size-4" />} label="Customize block" onClick={() => editInPanel(layer.id)} />

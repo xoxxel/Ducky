@@ -2,16 +2,15 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, 
 import {
   ArrowUpToLine,
   ChevronLeft,
-  ChevronRight,
   Circle,
   Copy,
   Download,
-  Frame,
   GripHorizontal,
   Group,
   ImagePlus,
-  Layers,
   LibraryBig,
+  Frame,
+  LogIn,
   LogOut,
   Minus,
   Pencil,
@@ -35,7 +34,7 @@ import { AiImage, openAiImage, useAiImageActive } from "@/features/ai-image";
 import { downloadBlob, exportPng } from "@/studio/export";
 import { readImageFile } from "@/studio/images";
 import { exportFileName } from "@/studio/names";
-import { findLayer, patchLayer, useStudio, type Sheet } from "@/studio/store";
+import { findLayer, patchLayer, useStudio } from "@/studio/store";
 import type { ShapeKind } from "@/studio/types";
 
 export function EditorView() {
@@ -241,16 +240,6 @@ export function EditorView() {
     }
   }
 
-  function openSheet(next: Sheet) {
-    setElementsOpen(false);
-    if (next === "inspect" && useStudio.getState().selectedId) {
-      useStudio.getState().setSheet("inspect");
-      return;
-    }
-    if (next === "inspect") useStudio.getState().select(null);
-    useStudio.getState().setSheet(next);
-  }
-
   if (!doc) return null;
   const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
 
@@ -329,7 +318,7 @@ export function EditorView() {
               <ToolButton label="Line" onClick={() => addShape("line")}>
                 <Minus className="size-4" />
               </ToolButton>
-              <ToolButton label="AI" pressed={aiActive} onClick={() => openAiImage({ from: "toolbar" })}>
+              <ToolButton label="AI" pressed={aiActive} onClick={() => openAiImage()}>
                 <Sparkles className="size-4" />
               </ToolButton>
             </div>
@@ -388,56 +377,43 @@ export function EditorView() {
                   <GripHorizontal className="size-5" aria-hidden="true" />
                   <span className="sr-only">Drag up or down to resize. Use arrow keys, Home, or End.</span>
                 </button>
-                <span className="min-w-0 flex-1 truncate px-2 text-sm font-medium">{sheet === "layers" ? "Layers" : layer ? layer.name : "Canvas"}</span>
+                <span className="min-w-0 flex-1 truncate px-2 text-sm font-medium">{layer ? layer.name : "Canvas"}</span>
                 <button type="button" onClick={() => useStudio.getState().setSheet("none")} className="min-h-11 rounded-md px-2 text-sm text-muted hover:text-fg">
                   Done
                 </button>
               </div>
-              <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{sheet === "layers" ? <LayersPanel /> : <Inspector />}</div>
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden"><Inspector /></div>
             </div>
           ) : (
             <>
               {elementsOpen ? (
                 <>
-                  <button type="button" aria-label="Close elements" className="fixed inset-0 z-30 cursor-default bg-black/30" onClick={() => setElementsOpen(false)} />
+                  <button type="button" aria-label="Close elements" className="fixed inset-0 z-30 cursor-default" onClick={() => setElementsOpen(false)} />
                   <div
                     role="dialog"
                     aria-label="Elements"
-                    className="absolute inset-x-3 bottom-full z-40 mb-1 rounded-2xl bg-surface p-3 shadow-pop"
+                    className="absolute inset-x-3 bottom-full z-40 mb-1.5 grid grid-cols-5 rounded-2xl bg-surface p-1.5 shadow-pop"
                   >
-                    <p className="px-1 text-xs font-medium uppercase tracking-widest text-faint">Shapes</p>
-                    <div className="mt-2 grid grid-cols-4 gap-2">
-                      <ElementTile label="Rectangle" onClick={() => addShape("rect")}>
-                        <span className="block h-6 w-9 rounded-[2px] bg-muted/70" />
-                      </ElementTile>
-                      <ElementTile label="Rounded" onClick={() => addShape("rect", true)}>
-                        <span className="block h-6 w-9 rounded-md bg-muted/70" />
-                      </ElementTile>
-                      <ElementTile label="Circle" onClick={() => addShape("ellipse")}>
-                        <span className="block size-7 rounded-full bg-muted/70" />
-                      </ElementTile>
-                      <ElementTile label="Line" onClick={() => addShape("line")}>
-                        <span className="block h-1 w-9 rounded-full bg-muted/70" />
-                      </ElementTile>
-                    </div>
-                    {/* Blocks live in one place: the Library. */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setElementsOpen(false);
-                        setLibraryTab("blocks");
-                      }}
-                      className="mt-3 flex min-h-14 w-full items-center gap-3 rounded-xl bg-bg px-3 text-left ring-1 ring-inset ring-line active:bg-elevated"
-                    >
-                      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent/15 text-accent">
-                        <LibraryBig className="size-5" aria-hidden="true" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-medium text-fg">Blocks, icons and your components</span>
-                        <span className="mt-0.5 block text-xs leading-snug text-muted">Open the Library</span>
-                      </span>
-                      <ChevronRight className="size-4 shrink-0 text-faint" aria-hidden="true" />
-                    </button>
+                    <ElementTile label="Image" onClick={() => {
+                      setElementsOpen(false);
+                      requestImage("layer");
+                    }}>
+                      <rect x="4" y="6" width="24" height="20" rx="3" />
+                      <circle cx="11.5" cy="13" r="2" />
+                      <path d="m5 23 6.5-5 4 3 5.5-5.5L28 21" />
+                    </ElementTile>
+                    <ElementTile label="Square" onClick={() => addShape("rect")}>
+                      <rect x="6" y="6" width="20" height="20" />
+                    </ElementTile>
+                    <ElementTile label="Rounded" onClick={() => addShape("rect", true)}>
+                      <rect x="6" y="6" width="20" height="20" rx="6" />
+                    </ElementTile>
+                    <ElementTile label="Circle" onClick={() => addShape("ellipse")}>
+                      <circle cx="16" cy="16" r="10.5" />
+                    </ElementTile>
+                    <ElementTile label="Line" onClick={() => addShape("line")}>
+                      <path d="M5 16h22" />
+                    </ElementTile>
                   </div>
                 </>
               ) : null}
@@ -448,7 +424,12 @@ export function EditorView() {
                       {parent ? <Group className="size-3.5 shrink-0 text-accent" aria-hidden="true" /> : null}
                       <span className="truncate">{layer.name}</span>
                     </span>
-                    <ActionButton label="Edit" onClick={() => openSheet("inspect")}>
+                    {layer.loose ? (
+                      <ActionButton label="Place" onClick={() => useStudio.getState().placeLayer(layer.id)}>
+                        <LogIn className="size-4" />
+                      </ActionButton>
+                    ) : null}
+                    <ActionButton label="Edit" onClick={() => useStudio.getState().setSheet("inspect")}>
                       <Pencil className="size-4" />
                     </ActionButton>
                     <ActionButton label="Copy" onClick={() => useStudio.getState().duplicateSelected()}>
@@ -462,12 +443,12 @@ export function EditorView() {
                       <ActionButton label="Ungroup" onClick={() => useStudio.getState().ungroup(layer.id)}>
                         <Ungroup className="size-4" />
                       </ActionButton>
-                    ) : (
+                    ) : layer.loose ? null : (
                       <ActionButton label="Block" onClick={() => useStudio.getState().wrapInGroup(layer.id)}>
                         <Group className="size-4" />
                       </ActionButton>
                     )}
-                    {parent ? null : (
+                    {parent || layer.loose ? null : (
                       <ActionButton label="Front" onClick={() => useStudio.getState().reorder(layer.id, 1)}>
                         <ArrowUpToLine className="size-4" />
                       </ActionButton>
@@ -477,21 +458,18 @@ export function EditorView() {
                     </ActionButton>
                   </div>
                 ) : null}
-                <div className="grid grid-cols-7">
+                <div className="grid grid-cols-5">
                   <TabButton label="Text" onClick={() => useStudio.getState().addText()}>
                     <Type className="size-5" />
                   </TabButton>
-                  <TabButton label="Image" onClick={() => requestImage("layer")}>
-                    <ImagePlus className="size-5" />
+                  <TabButton label="Elements" pressed={elementsOpen} onClick={() => setElementsOpen((open) => !open)}>
+                    <Shapes className="size-5" />
                   </TabButton>
                   <TabButton label="AI" pressed={aiActive} onClick={() => {
                     setElementsOpen(false);
-                    openAiImage({ from: "toolbar" });
+                    openAiImage();
                   }}>
                     <Sparkles className="size-5" />
-                  </TabButton>
-                  <TabButton label="Elements" pressed={elementsOpen} onClick={() => setElementsOpen((open) => !open)}>
-                    <Shapes className="size-5" />
                   </TabButton>
                   <TabButton label="Library" pressed={libraryTab !== null} onClick={() => {
                     setElementsOpen(false);
@@ -499,10 +477,11 @@ export function EditorView() {
                   }}>
                     <LibraryBig className="size-5" />
                   </TabButton>
-                  <TabButton label="Layers" onClick={() => openSheet("layers")}>
-                    <Layers className="size-5" />
-                  </TabButton>
-                  <TabButton label="Canvas" onClick={() => openSheet("inspect")}>
+                  <TabButton label="Canvas" onClick={() => {
+                    setElementsOpen(false);
+                    useStudio.getState().select(null);
+                    useStudio.getState().setSheet("inspect");
+                  }}>
                     <Frame className="size-5" />
                   </TabButton>
                 </div>
@@ -557,7 +536,7 @@ function TabButton({
       type="button"
       onClick={onClick}
       aria-pressed={pressed}
-      className={cx("flex h-16 flex-col items-center justify-center gap-1 text-xs active:bg-elevated", pressed ? "text-accent" : "text-muted")}
+      className={cx("flex h-15 flex-col items-center justify-center gap-1 text-xs focus-visible:-outline-offset-4 active:bg-elevated", pressed ? "text-accent" : "text-muted")}
     >
       {children}
       {label}
@@ -591,14 +570,17 @@ function ActionButton({
   );
 }
 
+/** `children` is the element itself, drawn in a 32 × 32 box. */
 function ElementTile({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="flex h-20 flex-col items-center justify-center gap-2 rounded-xl bg-bg text-xs text-muted ring-1 ring-inset ring-line active:bg-elevated"
+      className="flex h-16 flex-col items-center justify-center gap-1 rounded-xl text-xs text-muted active:bg-elevated active:text-fg"
     >
-      <span className="flex h-8 items-center justify-center" aria-hidden="true">{children}</span>
+      <svg viewBox="0 0 32 32" className="size-7 text-fg" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        {children}
+      </svg>
       {label}
     </button>
   );

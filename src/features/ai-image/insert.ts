@@ -1,79 +1,54 @@
-/** Finds where a picture goes in a design, and puts it there. */
+/** Decides what a picture is made for, and puts it beside the design. */
+import { isEmptySlot, type Bounds, type BoxOf } from "../../studio/board.ts";
 import { uid } from "../../studio/palette.ts";
 import type { DesignDoc, ImageLayer } from "../../studio/types.ts";
-import { coversCanvas, imageLayer, purposeOf, type BoxOf, type Target } from "./context.ts";
-
-/** What the person pressed. */
-export type Source = { from: "toolbar" } | { from: "background" } | { from: "layer"; id: string };
+import { imageLayer, purposeOf, type Target } from "./context.ts";
 
 /** The part of the studio store this file needs. */
 export type Store = {
-  doc: DesignDoc | null;
   endGesture: () => void;
   patchDoc: (fn: (doc: DesignDoc) => void, history?: boolean) => void;
-  setBackgroundImage: (src: string | null) => void;
-  select: (id: string | null) => void;
 };
 
-/** The drawing a template shows until it gets a real picture. */
-const isEmptySlot = (layer: DesignDoc["layers"][number]): layer is ImageLayer =>
-  layer.type === "image" && layer.name === "Picture" && /^data:image\/svg\+xml[;,]/i.test(layer.src);
+const isPhoto = (layer: ImageLayer) => /^data:image\/(?!svg)/i.test(layer.src);
 
-export function targetOf(doc: DesignDoc, source: Source, boxOf: BoxOf): Target {
-  if (source.from === "background") return { kind: "background" };
-  if (source.from === "layer" && imageLayer(doc, source.id)) return { kind: "layer", id: source.id };
-  if (purposeOf(doc) === "compare") {
-    const empty = doc.layers.find(isEmptySlot);
-    if (empty) return { kind: "layer", id: empty.id };
+/** The shape of the selected photo or empty frame; otherwise that of the whole design. */
+export function targetOf(doc: DesignDoc, selectedId: string | null, boxOf: BoxOf): Target {
+  const framed = purposeOf(doc) === "compare";
+  const selected = selectedId ? imageLayer(doc, selectedId) : null;
+  if (selected && (isPhoto(selected) || (framed && isEmptySlot(selected)))) {
+    const { w, h } = boxOf(selected);
+    // A picture made for the whole design, wherever it lies now: the next one is for that too.
+    const whole = Math.abs(w - doc.width) < doc.width * 0.02 && Math.abs(h - doc.height) < doc.height * 0.02;
+    return whole ? { kind: "canvas" } : { kind: "layer", id: selected.id };
   }
-  // A second full-canvas picture would end up hidden behind the first, so that one is replaced.
-  const made = doc.layers.find((layer) => layer.type === "image" && layer.ai && !layer.hidden && coversCanvas(doc, layer, boxOf));
-  return made ? { kind: "layer", id: made.id } : { kind: "canvas" };
+  const empty = framed ? doc.layers.find(isEmptySlot) : undefined;
+  return empty ? { kind: "layer", id: empty.id } : { kind: "canvas" };
 }
 
-/** Changes the design in one undo step. Returns false when the target is gone. */
-export function insertPicture(store: Store, target: Target, src: string, ai: { skill: string; subject: string }): boolean {
-  if (!store.doc || (target.kind === "layer" && !imageLayer(store.doc, target.id))) return false;
+/** Adds the picture at its place beside the design, in one undo step. Returns its id. */
+export function insertPicture(store: Store, place: Bounds, src: string, ai: { skill: string; subject: string }): string {
   // An open edit, such as a focused text field, would otherwise swallow this step.
   store.endGesture();
-  if (target.kind === "background") {
-    store.setBackgroundImage(src);
-    return true;
-  }
-  if (target.kind === "layer") {
-    store.patchDoc((doc) => {
-      const layer = imageLayer(doc, target.id);
-      if (!layer) return;
-      layer.src = src;
-      layer.ai = ai;
-      delete layer.svgColors;
-      delete layer.strokeWidth;
-      delete layer.icon;
-    }, true);
-    store.select(target.id);
-    return true;
-  }
-  const id = uid();
+  const layer: ImageLayer = {
+    id: uid(),
+    name: ai.subject.replace(/\s+/g, " ").slice(0, 32),
+    type: "image",
+    src,
+    x: place.x + place.w / 2,
+    y: place.y + place.h / 2,
+    width: place.w,
+    radius: 0,
+    rotation: 0,
+    opacity: 1,
+    locked: false,
+    hidden: false,
+    shadow: false,
+    loose: true,
+    ai,
+  };
   store.patchDoc((doc) => {
-    const layer: ImageLayer = {
-      id,
-      name: "AI image",
-      type: "image",
-      src,
-      x: doc.width / 2,
-      y: doc.height / 2,
-      width: doc.width,
-      radius: 0,
-      rotation: 0,
-      opacity: 1,
-      locked: false,
-      hidden: false,
-      shadow: false,
-      ai,
-    };
-    const slot = doc.layers.findIndex(isEmptySlot);
-    doc.layers.splice(Math.max(0, slot), slot < 0 ? 0 : 1, layer);
+    doc.layers.push(layer);
   }, true);
-  store.select(id);
-  return true;
+  return layer.id;
 }

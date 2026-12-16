@@ -93,6 +93,7 @@ export function checkDesign(raw: unknown): { doc: DesignDoc | null; problems: st
       locked: value.locked === true,
       hidden: value.hidden === true,
       shadow: value.shadow === true,
+      loose: (value.loose === true && !inBlock) || undefined,
     };
     const size = (key: string, fallback: number, min = 0) => num(value, key, fallback, min, FAR, where);
 
@@ -138,7 +139,7 @@ export function checkDesign(raw: unknown): { doc: DesignDoc | null; problems: st
       };
     }
     if (type === "image") {
-      return { ...base, type, src: value.src as string, width: size("width", unit * 0.5, 1), radius: size("radius", 0) };
+      return { ...base, type, src: value.src as string, width: size("width", unit * 0.5, 1), height: value.height === undefined ? undefined : size("height", unit * 0.5, 1), radius: size("radius", 0) };
     }
     if (value.children !== undefined && !Array.isArray(value.children)) problems.push(`${where}: "children" is not a list.`);
     const children = Array.isArray(value.children) ? value.children : [];

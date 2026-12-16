@@ -2,6 +2,7 @@
  * Reads what a picture has to match from a design: its use, its colors and the space left free by
  * the text. Pure: the caller measures layers, so this also runs without a browser.
  */
+import { coversCanvas, insideLayers, type BoxOf } from "../../studio/board.ts";
 import type { DesignDoc, GroupLayer, ImageLayer, Layer, Size } from "../../studio/types.ts";
 
 export const USES = ["reel", "cover", "content", "compare", "end", "generic"] as const;
@@ -20,32 +21,19 @@ export type PictureContext = {
   freeArea: Area;
 };
 
-/** The whole canvas, its background, or the frame of one image layer. */
-export type Target = { kind: "canvas" } | { kind: "background" } | { kind: "layer"; id: string };
-export type BoxOf = (layer: Layer) => Size;
+/** What the picture is made for: the whole canvas, or the size of one image layer. */
+export type Target = { kind: "canvas" } | { kind: "layer"; id: string };
 
 const WHOLE: Area = { x: 0, y: 0, w: 1, h: 1 };
 const DECORATION = new Set(["Number", "Number shadow", "Pattern", "Logo", "Mark", "Next", "Like", "Save"]);
 
-const everyLayer = (doc: DesignDoc): Layer[] =>
-  doc.layers.flatMap((layer) => (layer.type === "group" ? [layer, ...layer.children] : [layer]));
+const withChildren = (layers: Layer[]): Layer[] =>
+  layers.flatMap((layer) => (layer.type === "group" ? [layer, ...layer.children] : [layer]));
+const everyLayer = (doc: DesignDoc): Layer[] => withChildren(insideLayers(doc));
 
 export function imageLayer(doc: DesignDoc, id: string): ImageLayer | null {
-  const layer = everyLayer(doc).find((item) => item.id === id);
+  const layer = withChildren(doc.layers).find((item) => item.id === id);
   return layer?.type === "image" ? layer : null;
-}
-
-/** A picture that fills the canvas has text on top of it, unlike a picture in a frame. */
-export function coversCanvas(doc: DesignDoc, layer: Layer, boxOf: BoxOf): boolean {
-  if (layer.rotation !== 0 || !doc.layers.some((item) => item.id === layer.id)) return false;
-  const { w, h } = boxOf(layer);
-  const slack = Math.min(doc.width, doc.height) * 0.01;
-  return (
-    layer.x - w / 2 <= slack &&
-    layer.y - h / 2 <= slack &&
-    layer.x + w / 2 >= doc.width - slack &&
-    layer.y + h / 2 >= doc.height - slack
-  );
 }
 
 export function purposeOf(doc: DesignDoc): Use {
@@ -112,7 +100,7 @@ function blocks(doc: DesignDoc, layer: Layer, size: Size): boolean {
 /** The tallest horizontal band of the canvas with nothing to read in it. */
 function freeBand(doc: DesignDoc, boxOf: BoxOf, use: Use): Area {
   const [from, to] = use === "reel" ? [0.15, 0.85] : [0, 0.9];
-  const taken = doc.layers
+  const taken = insideLayers(doc)
     .flatMap((layer) => {
       const size = boxOf(layer);
       if (!blocks(doc, layer, size)) return [];
