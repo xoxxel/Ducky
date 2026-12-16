@@ -12,7 +12,7 @@
     "build": "node scripts/with-app-env.mjs vite build && npm run db:migrate",
     "db:migrate": "node scripts/migrate.mjs",
     "build:dev": "node scripts/with-app-env.mjs vite build --mode development",
-    "build:mobile": "node scripts/with-app-env.mjs vite build --config vite.mobile.config.ts",
+    "build:mobile": "node --env-file=src/features/ai-image/mobile.env scripts/with-app-env.mjs vite build --config vite.mobile.config.ts",
     "build:apk": "npm run build:mobile && npx cap sync android && node scripts/gradle.mjs assembleDebug",
     "preview": "node scripts/with-app-env.mjs vite preview",
     "preview:restart": "node scripts/preview.mjs restart",

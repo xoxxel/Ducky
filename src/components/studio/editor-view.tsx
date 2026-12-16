@@ -17,6 +17,7 @@ import {
   Pencil,
   Redo2,
   Shapes,
+  Sparkles,
   Square,
   Trash2,
   Type,
@@ -30,6 +31,7 @@ import { Inspector } from "@/components/studio/inspector";
 import { LayersPanel } from "@/components/studio/layers-panel";
 import { LibraryPanel, type LibraryTab } from "@/components/studio/library-panel";
 import { Stage } from "@/components/studio/stage";
+import { AiImage, openAiImage, useAiImageActive } from "@/features/ai-image";
 import { downloadBlob, exportPng } from "@/studio/export";
 import { readImageFile } from "@/studio/images";
 import { exportFileName } from "@/studio/names";
@@ -52,6 +54,7 @@ export function EditorView() {
   const sheetDrag = useRef<{ pointerId: number; startY: number; startHeight: number; moved: boolean } | null>(null);
   const sheetWasDragged = useRef(false);
   const scrub = useScrub();
+  const aiActive = useAiImageActive();
   const found = findLayer(doc, selectedId);
   const layer = found?.layer ?? null;
   const parent = found?.parent ?? null;
@@ -326,6 +329,9 @@ export function EditorView() {
               <ToolButton label="Line" onClick={() => addShape("line")}>
                 <Minus className="size-4" />
               </ToolButton>
+              <ToolButton label="AI" pressed={aiActive} onClick={() => openAiImage({ from: "toolbar" })}>
+                <Sparkles className="size-4" />
+              </ToolButton>
             </div>
             <div className="border-b border-line p-2">
               <button
@@ -471,12 +477,18 @@ export function EditorView() {
                     </ActionButton>
                   </div>
                 ) : null}
-                <div className="grid grid-cols-6">
+                <div className="grid grid-cols-7">
                   <TabButton label="Text" onClick={() => useStudio.getState().addText()}>
                     <Type className="size-5" />
                   </TabButton>
                   <TabButton label="Image" onClick={() => requestImage("layer")}>
                     <ImagePlus className="size-5" />
+                  </TabButton>
+                  <TabButton label="AI" pressed={aiActive} onClick={() => {
+                    setElementsOpen(false);
+                    openAiImage({ from: "toolbar" });
+                  }}>
+                    <Sparkles className="size-5" />
                   </TabButton>
                   <TabButton label="Elements" pressed={elementsOpen} onClick={() => setElementsOpen((open) => !open)}>
                     <Shapes className="size-5" />
@@ -499,6 +511,7 @@ export function EditorView() {
           )}
         </div>
         {libraryTab ? <LibraryPanel tab={libraryTab} onTab={setLibraryTab} onClose={() => setLibraryTab(null)} /> : null}
+        <AiImage />
         <input
           ref={fileRef}
           type="file"
@@ -512,14 +525,15 @@ export function EditorView() {
   );
 }
 
-function ToolButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+function ToolButton({ label, pressed, onClick, children }: { label: string; pressed?: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <button
       type="button"
       title={label}
       aria-label={label}
+      aria-pressed={pressed}
       onClick={onClick}
-      className="flex h-14 flex-col items-center justify-center gap-1 rounded-md text-muted hover:bg-elevated hover:text-fg"
+      className={cx("flex h-14 flex-col items-center justify-center gap-1 rounded-md hover:bg-elevated", pressed ? "text-accent" : "text-muted hover:text-fg")}
     >
       {children}
       <span className="text-xs leading-none">{label}</span>
