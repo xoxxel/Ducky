@@ -22,7 +22,6 @@ import { contentBounds, isOverDesign, looseLayers, placeInside, tuckBehind, type
 import { fontStack } from "@/studio/fonts";
 import { readImageFile } from "@/studio/images";
 import { useColorSampler } from "@/components/studio/color-sampler";
-import { LayersCorner } from "@/components/studio/layers-corner";
 import { AiImageStage } from "@/features/ai-image";
 import { LayerMenu } from "@/components/studio/layer-menu";
 import { onAssets } from "@/studio/images";
@@ -859,7 +858,6 @@ export function Stage() {
         </div>
       ) : null}
       {doc ? <AiImageStage doc={doc} view={view} onPlace={showPending} /> : null}
-      <LayersCorner />
       {menu ? (
         <LayerMenu
           layerId={menu.id}
