@@ -166,7 +166,7 @@ export const useLibrary = create<LibraryState>((set, get) => {
       const doc = useStudio.getState().doc;
       const found = findLayer(doc, layerId);
       if (!doc || !found) return false;
-      const layer = { ...cloneLayer(found.layer), x: 0, y: 0, locked: false, hidden: false };
+      const layer = { ...cloneLayer(found.layer), x: 0, y: 0, locked: false, hidden: false, loose: undefined };
       layer.name = cleanName(name, found.layer.name);
       const ok = await store({
         id: uid(),

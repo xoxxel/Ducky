@@ -1,13 +1,11 @@
-/** Phones only: the canvas settings and the layer tree, in the top corners of the stage. */
+/** Phones only: the layer tree, in the top corner of the stage. */
 import { useEffect, useRef, useState } from "react";
-import { Frame, Layers } from "lucide-react";
+import { Layers } from "lucide-react";
 import { cx } from "@/components/studio/controls";
 import { LayersPanel } from "@/components/studio/layers-panel";
 import { useStudio } from "@/studio/store";
 
-const CORNER = "flex size-11 items-center justify-center rounded-xl bg-surface/90 shadow-ring backdrop-blur-sm active:bg-elevated";
-
-export function StageCorners() {
+export function LayersCorner() {
   const sheet = useStudio((state) => state.sheet);
   const designId = useStudio((state) => state.doc?.id);
   const [open, setOpen] = useState(false);
@@ -34,18 +32,6 @@ export function StageCorners() {
   if (sheet !== "none") return null;
   return (
     <div className="lg:hidden">
-      <button
-        type="button"
-        aria-label="Canvas settings"
-        onClick={() => {
-          const state = useStudio.getState();
-          state.select(null);
-          state.setSheet("inspect");
-        }}
-        className={cx(CORNER, "absolute left-3 top-3 z-20 text-muted")}
-      >
-        <Frame className="size-5" aria-hidden="true" />
-      </button>
       {open ? <button type="button" aria-label="Close layers" className="fixed inset-0 z-30 cursor-default" onClick={() => setOpen(false)} /> : null}
       <button
         ref={button}
@@ -53,7 +39,7 @@ export function StageCorners() {
         aria-label="Layers"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className={cx(CORNER, "absolute right-3 top-3 z-30", open ? "text-accent" : "text-muted")}
+        className={cx("absolute right-3 top-3 z-30 flex size-11 items-center justify-center rounded-xl bg-surface/90 shadow-ring backdrop-blur-sm active:bg-elevated", open ? "text-accent" : "text-muted")}
       >
         <Layers className="size-5" aria-hidden="true" />
       </button>

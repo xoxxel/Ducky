@@ -4,8 +4,10 @@ The AI button in the editor, and `npm run ai:image`, make a picture that fits a 
 colors, and empty space where the text is. All the code is in `src/features/ai-image`; the rest of
 the app only imports its `index.ts`.
 
-A selected photo, or an empty frame of a comparison, is filled in place; otherwise the picture covers
-the design behind its text. The canvas shows the progress there, and the picture is one undo step.
+The picture is made beside the design and stays there, outside exports, until it is dragged in or its
+Place button is pressed. One made for the whole design goes behind the text and changes places with the
+picture that was there; one made for a frame fills it. With a photo or an empty frame selected, the new
+picture gets that shape. Placing and cutting off at the edges are in `src/studio/board.ts`.
 
 ## Setup
 

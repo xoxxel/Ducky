@@ -88,6 +88,7 @@ export function groupLayout(group: GroupLayer): { size: Size; items: GroupItem[]
 export function measure(layer: Layer): Size {
   if (layer.type === "group") return groupLayout(layer).size;
   if (layer.type === "image") {
+    if (layer.height) return { w: layer.width, h: layer.height };
     const image = layer.src ? getImage(layer.src) : null;
     const ratio = image && image.naturalWidth ? image.naturalHeight / image.naturalWidth : 1;
     return { w: layer.width, h: Math.max(8, layer.width * ratio) };
@@ -105,8 +106,10 @@ export function measure(layer: Layer): Size {
 }
 
 export function hitTest(doc: DesignDoc, point: Point, slop = 0): Layer | null {
-  for (let index = doc.layers.length - 1; index >= 0; index -= 1) {
-    const layer = doc.layers[index];
+  // What lies beside the design is drawn over it, so it is also found first.
+  const order = [...doc.layers.filter((layer) => !layer.loose), ...doc.layers.filter((layer) => layer.loose)];
+  for (let index = order.length - 1; index >= 0; index -= 1) {
+    const layer = order[index];
     if (!layer || layer.hidden || layer.locked) continue;
     const size = measure(layer);
     const local = toLocal(layer, point);
@@ -247,12 +250,16 @@ function paintImage(ctx: CanvasRenderingContext2D, layer: Extract<Layer, { type:
   const image = getImage(paintedSource(layer));
   if (layer.shadow) setShadow(ctx);
   ctx.save();
-  if (layer.radius > 0) {
+  if (layer.radius > 0 || layer.height) {
     roundPath(ctx, -size.w / 2, -size.h / 2, size.w, size.h, layer.radius);
     ctx.clip();
   }
   if (image && image.complete && image.naturalWidth) {
-    ctx.drawImage(image, -size.w / 2, -size.h / 2, size.w, size.h);
+    // In a frame the picture covers it; otherwise the size already has the picture's shape.
+    const scale = layer.height ? Math.max(size.w / image.naturalWidth, size.h / image.naturalHeight) : 0;
+    const w = scale ? image.naturalWidth * scale : size.w;
+    const h = scale ? image.naturalHeight * scale : size.h;
+    ctx.drawImage(image, -w / 2, -h / 2, w, h);
   } else {
     ctx.fillStyle = "#2a2b32";
     ctx.fillRect(-size.w / 2, -size.h / 2, size.w, size.h);
@@ -301,6 +308,17 @@ function paintGroup(ctx: CanvasRenderingContext2D, group: GroupLayer, opts: Pain
   }
 }
 
+function paintLayer(ctx: CanvasRenderingContext2D, layer: Layer, opts: PaintOpts) {
+  if (layer.hidden) return;
+  ctx.save();
+  ctx.translate(layer.x, layer.y);
+  ctx.rotate(layer.rotation);
+  ctx.globalAlpha = Math.min(1, Math.max(0, layer.opacity));
+  if (layer.type === "group") paintGroup(ctx, layer, opts);
+  else paintChild(ctx, layer, opts);
+  ctx.restore();
+}
+
 export function renderDocument(ctx: CanvasRenderingContext2D, doc: DesignDoc, opts: PaintOpts = {}) {
   ctx.save();
   ctx.imageSmoothingEnabled = true;
@@ -309,17 +327,13 @@ export function renderDocument(ctx: CanvasRenderingContext2D, doc: DesignDoc, op
   ctx.rect(0, 0, doc.width, doc.height);
   ctx.clip();
   paintBackground(ctx, doc);
-  for (const layer of doc.layers) {
-    if (layer.hidden) continue;
-    ctx.save();
-    ctx.translate(layer.x, layer.y);
-    ctx.rotate(layer.rotation);
-    ctx.globalAlpha = Math.min(1, Math.max(0, layer.opacity));
-    if (layer.type === "group") paintGroup(ctx, layer, opts);
-    else paintChild(ctx, layer, opts);
-    ctx.restore();
-  }
+  for (const layer of doc.layers) if (!layer.loose) paintLayer(ctx, layer, opts);
   ctx.restore();
+}
+
+/** Draws what lies beside the design, for the editor only. */
+export function renderLoose(ctx: CanvasRenderingContext2D, doc: DesignDoc, opts: PaintOpts = {}) {
+  for (const layer of doc.layers) if (layer.loose) paintLayer(ctx, layer, opts);
 }
 
 export function renderThumb(doc: DesignDoc, maxWidth = 360): string {

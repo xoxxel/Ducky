@@ -31,7 +31,18 @@
   background-position: 50% 0;
 }
 
+/* Covers the finished picture and is wiped away upwards. */
+.ai-arrival {
+  opacity: 0;
+  mask-image: linear-gradient(to top, transparent 33%, #000 60%);
+  mask-size: 100% 300%;
+}
+
 @media (prefers-reduced-motion: no-preference) {
+  .ai-arrival {
+    opacity: 1;
+    animation: ai-arrival 0.9s cubic-bezier(0.4, 0, 0.2, 1) both;
+  }
   .ai-dots::before,
   .ai-sheen {
     animation: ai-wave 3.2s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
@@ -50,6 +61,10 @@
 @keyframes ai-wave {
   from { background-position: 100% 0; }
   to { background-position: 0% 0; }
+}
+@keyframes ai-arrival {
+  from { mask-position: 0 0; }
+  to { mask-position: 0 100%; }
 }
 @keyframes ai-breathe {
   from { opacity: 0.45; transform: scale(0.88) rotate(-8deg); }

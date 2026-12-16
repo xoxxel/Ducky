@@ -9,6 +9,8 @@ import {
   Group,
   ImagePlus,
   LibraryBig,
+  Frame,
+  LogIn,
   LogOut,
   Minus,
   Pencil,
@@ -422,6 +424,11 @@ export function EditorView() {
                       {parent ? <Group className="size-3.5 shrink-0 text-accent" aria-hidden="true" /> : null}
                       <span className="truncate">{layer.name}</span>
                     </span>
+                    {layer.loose ? (
+                      <ActionButton label="Place" onClick={() => useStudio.getState().placeLayer(layer.id)}>
+                        <LogIn className="size-4" />
+                      </ActionButton>
+                    ) : null}
                     <ActionButton label="Edit" onClick={() => useStudio.getState().setSheet("inspect")}>
                       <Pencil className="size-4" />
                     </ActionButton>
@@ -436,12 +443,12 @@ export function EditorView() {
                       <ActionButton label="Ungroup" onClick={() => useStudio.getState().ungroup(layer.id)}>
                         <Ungroup className="size-4" />
                       </ActionButton>
-                    ) : (
+                    ) : layer.loose ? null : (
                       <ActionButton label="Block" onClick={() => useStudio.getState().wrapInGroup(layer.id)}>
                         <Group className="size-4" />
                       </ActionButton>
                     )}
-                    {parent ? null : (
+                    {parent || layer.loose ? null : (
                       <ActionButton label="Front" onClick={() => useStudio.getState().reorder(layer.id, 1)}>
                         <ArrowUpToLine className="size-4" />
                       </ActionButton>
@@ -451,7 +458,7 @@ export function EditorView() {
                     </ActionButton>
                   </div>
                 ) : null}
-                <div className="grid grid-cols-4">
+                <div className="grid grid-cols-5">
                   <TabButton label="Text" onClick={() => useStudio.getState().addText()}>
                     <Type className="size-5" />
                   </TabButton>
@@ -469,6 +476,13 @@ export function EditorView() {
                     setLibraryTab("icons");
                   }}>
                     <LibraryBig className="size-5" />
+                  </TabButton>
+                  <TabButton label="Canvas" onClick={() => {
+                    setElementsOpen(false);
+                    useStudio.getState().select(null);
+                    useStudio.getState().setSheet("inspect");
+                  }}>
+                    <Frame className="size-5" />
                   </TabButton>
                 </div>
               </div>

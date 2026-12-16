@@ -2,6 +2,7 @@ import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
 import { ChevronDown, ChevronUp, Eye, EyeOff, Group, Image as ImageIcon, Lock, LockOpen, Pencil, Square, Type } from "lucide-react";
 import { cx, useScrub } from "@/components/studio/controls";
 import { LayerMenu } from "@/components/studio/layer-menu";
+import { insideLayers, looseLayers } from "@/studio/board";
 import { useStudio } from "@/studio/store";
 import type { Layer } from "@/studio/types";
 
@@ -37,7 +38,8 @@ export function LayersPanel({ compact = false }: { compact?: boolean }) {
   const select = useStudio((state) => state.select);
   const [menu, setMenu] = useState<Menu | null>(null);
   if (!doc) return null;
-  const rows = [...doc.layers].reverse();
+  const rows = insideLayers(doc).reverse();
+  const beside = looseLayers(doc).reverse();
   const openMenu = (id: string, x: number, y: number) => {
     select(id);
     setMenu({ id, x, y });
@@ -47,7 +49,7 @@ export function LayersPanel({ compact = false }: { compact?: boolean }) {
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center justify-between px-3 py-2">
         <span className="text-xs font-medium uppercase tracking-widest text-faint">Layers</span>
-        <span className="text-xs tabular-nums text-faint">{doc.layers.length}</span>
+        <span className="text-xs tabular-nums text-faint">{rows.length}</span>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         {compact ? null : (
@@ -67,19 +69,16 @@ export function LayersPanel({ compact = false }: { compact?: boolean }) {
         {rows.length === 0 ? (
           <p className="px-2 py-6 text-center text-sm text-muted">No layers yet</p>
         ) : (
-          rows.map((layer) => (
-            <div key={layer.id}>
-              <LayerRow layer={layer} selected={layer.id === selectedId} compact={compact} onMenu={openMenu} />
-              {layer.type === "group" && layer.children.length > 0 ? (
-                <div className="mb-1 ml-4 border-l border-line pl-1">
-                  {layer.children.map((child) => (
-                    <LayerRow key={child.id} layer={child} selected={child.id === selectedId} compact={compact} nested onMenu={openMenu} />
-                  ))}
-                </div>
-              ) : null}
-            </div>
-          ))
+          rows.map((layer) => <Branch key={layer.id} layer={layer} selectedId={selectedId} compact={compact} onMenu={openMenu} />)
         )}
+        {beside.length > 0 ? (
+          <>
+            <p className="px-1 pb-1.5 pt-3 text-xs text-faint">Beside the design, not exported</p>
+            {beside.map((layer) => (
+              <Branch key={layer.id} layer={layer} selectedId={selectedId} compact={compact} onMenu={openMenu} />
+            ))}
+          </>
+        ) : null}
         {rows.length > 0 && !compact ? (
           <p className="px-2 pt-2 text-xs leading-relaxed text-faint">
             {coarsePointer() ? "Tap the pencil to edit. Long-press a layer for more options." : "Right-click a layer for more options."}
@@ -101,6 +100,24 @@ export function LayersPanel({ compact = false }: { compact?: boolean }) {
   );
 }
 
+type RowProps = { compact: boolean; onMenu: (id: string, x: number, y: number) => void };
+
+/** A layer, and under a block the items in it. */
+function Branch({ layer, selectedId, ...row }: { layer: Layer; selectedId: string | null } & RowProps) {
+  return (
+    <div>
+      <LayerRow layer={layer} selected={layer.id === selectedId} {...row} />
+      {layer.type === "group" && layer.children.length > 0 ? (
+        <div className="mb-1 ml-4 border-l border-line pl-1">
+          {layer.children.map((child) => (
+            <LayerRow key={child.id} layer={child} selected={child.id === selectedId} nested {...row} />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function LayerRow({
   layer,
   selected,
@@ -111,9 +128,7 @@ function LayerRow({
   layer: Layer;
   selected: boolean;
   nested?: boolean;
-  compact: boolean;
-  onMenu: (id: string, x: number, y: number) => void;
-}) {
+} & RowProps) {
   const select = useStudio((state) => state.select);
   const reorder = useStudio((state) => state.reorder);
   const toggleHide = useStudio((state) => state.toggleHide);

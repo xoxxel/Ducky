@@ -5,6 +5,7 @@ import {
   clampPan,
   clampZoom,
   docToScreen,
+  fitBounds,
   fitZoom,
   handleLocal,
   handlesFor,
@@ -17,19 +18,20 @@ import {
   type View,
   type Viewport,
 } from "@/studio/geometry";
+import { contentBounds, isOverDesign, looseLayers, placeInside, tuckBehind, type Bounds } from "@/studio/board";
 import { fontStack } from "@/studio/fonts";
 import { readImageFile } from "@/studio/images";
 import { useColorSampler } from "@/components/studio/color-sampler";
-import { StageCorners } from "@/components/studio/stage-corners";
+import { LayersCorner } from "@/components/studio/layers-corner";
 import { AiImageStage } from "@/features/ai-image";
 import { LayerMenu } from "@/components/studio/layer-menu";
 import { onAssets } from "@/studio/images";
-import { groupLayout, hitTest, measure, renderDocument } from "@/studio/render";
+import { groupLayout, hitTest, measure, renderDocument, renderLoose } from "@/studio/render";
 import { childWorld, findLayer, patchLayer, useStudio } from "@/studio/store";
-import type { GroupLayer, HandleId, Layer, Point } from "@/studio/types";
+import type { DesignDoc, GroupLayer, HandleId, Layer, Point } from "@/studio/types";
 
 type Drag =
-  | { kind: "move"; id: string; startDoc: Point; origin: Point; moved: boolean; drill: boolean }
+  | { kind: "move"; id: string; startDoc: Point; origin: Point; moved: boolean; drill: boolean; wasLoose: boolean }
   | {
       kind: "resize";
       id: string;
@@ -68,7 +70,10 @@ export function Stage() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const viewRef = useRef<View>({ zoom: 0.2, panX: 0, panY: 0 });
-  const fitted = useRef(true);
+  /** What the view keeps fitting as the stage changes size; null once it was moved by hand. */
+  const fitted = useRef<"design" | "all" | null>("design");
+  /** The place of a picture that is still being made, so fitting everything includes it. */
+  const pending = useRef<Bounds | null>(null);
   const guidesRef = useRef<Guide[]>([]);
   const dragRef = useRef<Drag | null>(null);
   const pointers = useRef(new Map<number, Point>());
@@ -219,6 +224,7 @@ export function Stage() {
     ctx.scale(active.zoom, active.zoom);
     const editingId = useStudio.getState().editing ? useStudio.getState().selectedId : null;
     renderDocument(ctx, current, { hideGlyphs: editingId, editor: true });
+    renderLoose(ctx, current, { hideGlyphs: editingId, editor: true });
     if (!sampler.active) paintSelection(ctx);
     ctx.restore();
     ctx.strokeStyle = "rgba(255, 255, 255, 0.1)";
@@ -338,12 +344,17 @@ export function Stage() {
       if (!current || !el) return;
       const vp = { w: el.clientWidth, h: el.clientHeight };
       if (vp.w < 2 || vp.h < 2) return;
-      if (fitted.current) setView({ zoom: fitZoom(vp, current), panX: 0, panY: 0 });
-      else setView(clampPan(viewRef.current, current, vp));
+      if (fitted.current) setView(fittedView(fitted.current, current, vp));
+      else setView(clampPan(viewRef.current, current, vp, contentBounds(current, measure)));
     });
     observer.observe(host);
     return () => observer.disconnect();
   }, []);
+
+  const anyLoose = !!doc && looseLayers(doc).length > 0;
+  // Only when the last loose layer goes or the first one comes, not on every render.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => settleView(), [anyLoose]);
 
   useEffect(() => onAssets(() => drawRef.current()), []);
 
@@ -379,7 +390,7 @@ export function Stage() {
       const before = screenToDoc(screen, viewRef.current, current, viewport());
       const zoom = clampZoom(viewRef.current.zoom * Math.exp(-event.deltaY * 0.0014));
       const vp = viewport();
-      fitted.current = false;
+      fitted.current = null;
       setView(
         clampPan(
           {
@@ -389,6 +400,7 @@ export function Stage() {
           },
           current,
           vp,
+          contentBounds(current, measure, pending.current),
         ),
       );
     };
@@ -477,7 +489,7 @@ export function Stage() {
       (before === hit.id || hit.children.some((child) => child.id === before));
     if (!drill || before === hit?.id) useStudio.getState().select(hit ? hit.id : null);
     if (hit && !hit.locked) {
-      dragRef.current = { kind: "move", id: hit.id, startDoc: docPoint, origin: { x: hit.x, y: hit.y }, moved: false, drill };
+      dragRef.current = { kind: "move", id: hit.id, startDoc: docPoint, origin: { x: hit.x, y: hit.y }, moved: false, drill, wasLoose: !!hit.loose };
       if (event.pointerType !== "mouse") {
         cancelPress();
         pressTimer.current = setTimeout(() => {
@@ -513,8 +525,8 @@ export function Stage() {
     const active = viewRef.current;
     const vp = viewport();
     if (drag.kind === "pan") {
-      fitted.current = false;
-      setView(clampPan({ zoom: active.zoom, panX: drag.panX + screen.x - drag.sx, panY: drag.panY + screen.y - drag.sy }, current, vp));
+      fitted.current = null;
+      setView(clampPan({ zoom: active.zoom, panX: drag.panX + screen.x - drag.sx, panY: drag.panY + screen.y - drag.sy }, current, vp, contentBounds(current, measure, pending.current)));
       return;
     }
     const docPoint = screenToDoc(screen, active, current, vp);
@@ -546,10 +558,15 @@ export function Stage() {
         y = snapped.y;
         guidesRef.current = snapped.guides;
       }
+      // As in Figma, the pointer decides: over the design the layer belongs to it, beside it it is loose.
+      const loose = !isOverDesign(current, docPoint);
       patchLayer(drag.id, (item) => {
         item.x = x;
         item.y = y;
+        if (loose) item.loose = true;
+        else delete item.loose;
       }, false);
+      if (layer.loose && !loose && drag.wasLoose) useStudio.getState().patchDoc((draft) => tuckBehind(draft, drag.id, measure), false);
       return;
     }
     if (drag.kind === "rotate") {
@@ -592,7 +609,10 @@ export function Stage() {
     }
     if (layer.type === "image" && CORNERS.has(drag.handle)) {
       patchLayer(layer.id, (item) => {
-        if (item.type === "image") item.width = Math.max(16, drag.startSize * ratio);
+        if (item.type !== "image") return;
+        const width = Math.max(16, drag.startSize * ratio);
+        if (item.height) item.height *= width / item.width;
+        item.width = width;
       }, false);
       return;
     }
@@ -619,6 +639,11 @@ export function Stage() {
     }
   }
 
+  function pointOf(event: { clientX: number; clientY: number }): Point | null {
+    const current = useStudio.getState().doc;
+    return current && screenToDoc(screenFromEvent(event), viewRef.current, current, viewport());
+  }
+
   function onPointerUp(event: React.PointerEvent<HTMLCanvasElement>) {
     cancelPress();
     pointers.current.delete(event.pointerId);
@@ -642,8 +667,18 @@ export function Stage() {
         item.x = Math.round(item.x);
         item.y = Math.round(item.y);
       }, false);
+      const dropped = useStudio.getState().doc?.layers.find((item) => item.id === drag.id);
+      const at = pointOf(event);
+      if (drag.wasLoose && dropped && !dropped.loose && at) {
+        let placed = drag.id;
+        useStudio.getState().patchDoc((draft) => {
+          placed = placeInside(draft, drag.id, measure, { at, from: drag.origin });
+        }, false);
+        useStudio.getState().select(placed);
+      }
     }
     if (drag && drag.kind !== "pan" && drag.kind !== "pinch" && drag.moved) useStudio.getState().endGesture();
+    settleView();
   }
 
   function startPinch() {
@@ -653,13 +688,16 @@ export function Stage() {
     const current = useStudio.getState().doc;
     if (!first || !second || !current) return;
     const mid = { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 };
+    const before = dragRef.current;
+    // A second finger ends a move that was under way, or its undo step would stay open.
+    if (before && "moved" in before && before.moved) useStudio.getState().endGesture();
     dragRef.current = {
       kind: "pinch",
       span: Math.max(1, Math.hypot(first.x - second.x, first.y - second.y)),
       zoom: viewRef.current.zoom,
       anchor: screenToDoc(mid, viewRef.current, current, viewport()),
     };
-    fitted.current = false;
+    fitted.current = null;
   }
 
   function showZoom() {
@@ -689,6 +727,7 @@ export function Stage() {
         },
         current,
         vp,
+        contentBounds(current, measure, pending.current),
       ),
     );
   }
@@ -696,15 +735,37 @@ export function Stage() {
   function zoomBy(factor: number) {
     const current = useStudio.getState().doc;
     if (!current) return;
-    fitted.current = false;
-    setView(clampPan({ ...viewRef.current, zoom: clampZoom(viewRef.current.zoom * factor) }, current, viewport()));
+    fitted.current = null;
+    setView(clampPan({ ...viewRef.current, zoom: clampZoom(viewRef.current.zoom * factor) }, current, viewport(), contentBounds(current, measure, pending.current)));
   }
 
+  function fittedView(mode: "design" | "all", current: DesignDoc, vp: Viewport): View {
+    if (mode === "all") return fitBounds(vp, current, contentBounds(current, measure, pending.current));
+    return { zoom: fitZoom(vp, current), panX: 0, panY: 0 };
+  }
+
+  /** Once nothing is left beside the design it gets the whole stage back, but never in the middle of a drag. */
+  function settleView() {
+    const current = useStudio.getState().doc;
+    if (!current || dragRef.current || pending.current || fitted.current !== "all" || looseLayers(current).length > 0) return;
+    fitted.current = "design";
+    setView(fittedView("design", current, viewport()));
+  }
+
+  /** The design; pressed again, everything beside it too. */
   function fit() {
     const current = useStudio.getState().doc;
     if (!current) return;
-    fitted.current = true;
-    setView({ zoom: fitZoom(viewport(), current), panX: 0, panY: 0 });
+    fitted.current = fitted.current === "design" && looseLayers(current).length > 0 ? "all" : "design";
+    setView(fittedView(fitted.current, current, viewport()));
+  }
+
+  function showPending(place: Bounds | null) {
+    pending.current = place;
+    const current = useStudio.getState().doc;
+    if (!current || !place) return;
+    fitted.current = "all";
+    setView(fittedView("all", current, viewport()));
   }
 
   const selected = doc?.layers.find((layer) => layer.id === selectedId);
@@ -731,6 +792,7 @@ export function Stage() {
         const screen = screenFromEvent(event);
         const point = screenToDoc(screen, viewRef.current, current, viewport());
         const hit = hitTest(current, point);
+        if (!hit) return fit();
         if (hit?.type === "group") {
           const childId = childAt(hit, point);
           if (childId) useStudio.getState().select(childId);
@@ -756,7 +818,6 @@ export function Stage() {
     >
       <canvas
         ref={canvasRef}
-        data-stage
         className="absolute inset-0 h-full w-full"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -789,7 +850,7 @@ export function Stage() {
           className="absolute z-10 resize-none overflow-hidden bg-transparent"
         />
       ) : null}
-      {doc && doc.layers.length === 0 ? (
+      {doc && !doc.layers.some((layer) => !layer.loose) ? (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <div className="rounded-md bg-surface px-4 py-3 text-center shadow-ring">
             <p className="text-sm text-fg">Empty canvas</p>
@@ -797,8 +858,8 @@ export function Stage() {
           </div>
         </div>
       ) : null}
-      {doc ? <AiImageStage doc={doc} view={view} /> : null}
-      <StageCorners />
+      {doc ? <AiImageStage doc={doc} view={view} onPlace={showPending} /> : null}
+      <LayersCorner />
       {menu ? (
         <LayerMenu
           layerId={menu.id}

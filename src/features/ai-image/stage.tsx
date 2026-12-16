@@ -1,84 +1,47 @@
-/** What the canvas shows while a picture is being made, as it appears, and how it went. */
-import { useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
+/** What the canvas shows while a picture is being made beside the design, and how it went. */
+import { useEffect, type CSSProperties } from "react";
 import { Sparkles, X } from "lucide-react";
 import { cx } from "@/components/studio/controls";
-import { imageLayer, type Area, type Target } from "@/features/ai-image/context";
 import { Elapsed } from "@/features/ai-image/elapsed";
-import { cancelPicture, dismissNotice, onBeforeInsert, openPanel, useAiImage } from "@/features/ai-image/job";
+import { cancelPicture, dismissNotice, endArrival, openPanel, useAiImage } from "@/features/ai-image/job";
 import "@/features/ai-image/stage.css";
+import type { Bounds } from "@/studio/board";
 import type { View } from "@/studio/geometry";
-import { measure } from "@/studio/render";
-import { childWorld, findLayer } from "@/studio/store";
 import type { DesignDoc } from "@/studio/types";
 
-type Frame = { x: number; y: number; w: number; h: number; rotation: number; radius: number };
-
 const READY_FOR = 3200;
-const REVEAL = 900;
+const ARRIVAL = 950;
 
-function frameOf(doc: DesignDoc, target: Target): Frame | null {
-  if (target.kind === "canvas") return { x: doc.width / 2, y: doc.height / 2, w: doc.width, h: doc.height, rotation: 0, radius: 0 };
-  const layer = imageLayer(doc, target.id);
-  if (!layer || layer.hidden) return null;
-  const parent = findLayer(doc, layer.id)?.parent;
-  const at = (parent && childWorld(parent, layer.id)) || layer;
-  return { x: at.x, y: at.y, ...measure(layer), rotation: at.rotation, radius: layer.radius };
-}
-
-/** Keeps the moving dots off the text around the free part of a design. */
-function fadeAbove({ y, h }: Area): string {
-  const at = (value: number) => `${Math.round(Math.min(1, Math.max(0, value)) * 100)}%`;
-  const top = y > 0.02 ? `transparent ${at(y - 0.02)}, #000 ${at(y + 0.12)}` : "#000 0%";
-  const bottom = y + h < 0.98 ? `#000 ${at(y + h - 0.08)}, transparent ${at(y + h + 0.02)}` : "#000 100%";
-  return `linear-gradient(to bottom, ${top}, ${bottom})`;
-}
-
-/** The artboard is centered in the stage, so percentages follow every resize by themselves. */
-function placeFrame(frame: Frame, doc: DesignDoc, view: View): CSSProperties {
-  const { zoom } = view;
+/** The design is centered in the stage, so percentages follow every resize by themselves. */
+function placeOf(place: Bounds, doc: DesignDoc, { zoom, panX, panY }: View): CSSProperties {
   return {
-    left: `calc(50% + ${view.panX + (frame.x - doc.width / 2 - frame.w / 2) * zoom}px)`,
-    top: `calc(50% + ${view.panY + (frame.y - doc.height / 2 - frame.h / 2) * zoom}px)`,
-    width: frame.w * zoom,
-    height: frame.h * zoom,
-    borderRadius: frame.radius * zoom,
-    rotate: frame.rotation ? `${frame.rotation}rad` : undefined,
+    left: `calc(50% + ${panX + (place.x - doc.width / 2) * zoom}px)`,
+    top: `calc(50% + ${panY + (place.y - doc.height / 2) * zoom}px)`,
+    width: place.w * zoom,
+    height: place.h * zoom,
   };
 }
 
-export function AiImageStage({ doc, view }: { doc: DesignDoc; view: View }) {
+/** `onPlace` lets the stage bring the new picture's place into view; null once it is settled. */
+export function AiImageStage({ doc, view, onPlace }: { doc: DesignDoc; view: View; onPlace: (place: Bounds | null) => void }) {
   const job = useAiImage((state) => state.job);
   const notice = useAiImage((state) => state.notice);
-  const before = useRef<HTMLCanvasElement>(null);
-  const whole: Target = { kind: "canvas" };
+  const arrived = useAiImage((state) => state.arrived);
+  const mine = job?.designId === doc.id ? job : null;
 
-  // Keeps the old drawing on top for a moment and wipes it away, so the new picture rises into place.
-  useLayoutEffect(
-    () =>
-      onBeforeInsert(() => {
-        const cover = before.current;
-        const stage = cover?.parentElement?.querySelector<HTMLCanvasElement>("canvas[data-stage]");
-        if (!cover || !stage || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-        const from = cover.getBoundingClientRect();
-        const all = stage.getBoundingClientRect();
-        const scale = stage.width / all.width;
-        cover.width = Math.max(1, Math.round(from.width * scale));
-        cover.height = Math.max(1, Math.round(from.height * scale));
-        cover.getContext("2d")?.drawImage(stage, (all.left - from.left) * scale, (all.top - from.top) * scale);
-        cover.style.visibility = "visible";
-        const wipe = cover.animate([{ maskPosition: "0 0" }, { maskPosition: "0 100%" }], {
-          duration: REVEAL,
-          easing: "cubic-bezier(0.4, 0, 0.2, 1)",
-          fill: "forwards",
-        });
-        const done = () => {
-          cover.style.visibility = "hidden";
-          wipe.cancel();
-        };
-        wipe.onfinish = done;
-      }),
-    [],
-  );
+  useEffect(() => {
+    if (!mine) return;
+    onPlace(mine.place);
+    return () => onPlace(null);
+    // Only when a picture is started, not on every change of the view.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mine?.startedAt]);
+
+  useEffect(() => {
+    if (!arrived) return;
+    const timer = setTimeout(endArrival, ARRIVAL);
+    return () => clearTimeout(timer);
+  }, [arrived]);
 
   useEffect(() => {
     if (notice?.kind !== "ready") return;
@@ -86,37 +49,31 @@ export function AiImageStage({ doc, view }: { doc: DesignDoc; view: View }) {
     return () => clearTimeout(timer);
   }, [notice]);
 
-  const mine = job?.designId === doc.id ? job : null;
-  const frame = mine && frameOf(doc, mine.target);
-  const free = mine?.context.freeArea;
   const shown = notice?.designId === doc.id && !mine ? notice : null;
 
   return (
     <>
-      <canvas
-        ref={before}
-        aria-hidden="true"
-        className="pointer-events-none invisible absolute [mask-image:linear-gradient(to_top,transparent_33%,#000_60%)] [mask-size:100%_300%]"
-        style={placeFrame(frameOf(doc, whole)!, doc, view)}
-      />
-      {mine && frame && free ? (
-        <div className="ai-making ai-enter pointer-events-none absolute overflow-hidden" data-tone={mine.context.tone} style={placeFrame(frame, doc, view)}>
-          <div className="absolute inset-0" style={{ maskImage: fadeAbove(free) }}>
+      {arrived?.designId === doc.id ? (
+        <div aria-hidden="true" className="ai-arrival pointer-events-none absolute" style={{ ...placeOf(arrived.place, doc, view), background: arrived.color }} />
+      ) : null}
+      {mine ? (
+        <div className="ai-enter pointer-events-none absolute" style={placeOf(mine.place, doc, view)}>
+          <p dir="auto" className="absolute inset-x-0 bottom-full truncate pb-1.5 text-xs text-faint">
+            {mine.subject}
+          </p>
+          <div className="ai-making absolute inset-0 overflow-hidden" data-tone={mine.context.tone} style={{ background: mine.context.mainColor }}>
             <div className="ai-sheen" />
             <div className="ai-dots" />
           </div>
-          <div className="absolute inset-x-0 flex -translate-y-1/2 justify-center" style={{ top: `${(free.y + free.h * 0.82) * 100}%` }}>
-            <div className="pointer-events-auto flex h-9 items-center gap-2 rounded-full bg-bg/85 pl-3 text-xs text-fg shadow-ring backdrop-blur-sm">
+          <div className="absolute inset-0 flex items-center justify-center">
+            <div className="pointer-events-auto flex h-9 shrink-0 items-center gap-2 rounded-full bg-bg/85 pl-3 text-xs text-muted shadow-ring backdrop-blur-sm">
               <Sparkles className="ai-sparkle size-3.5 text-accent" aria-hidden="true" />
-              {frame.w * view.zoom > 220 ? <span>Creating</span> : null}
-              <span className="text-muted">
-                <Elapsed since={mine.startedAt} />
-              </span>
+              <Elapsed since={mine.startedAt} />
               <button
                 type="button"
                 aria-label="Cancel image"
                 onClick={cancelPicture}
-                className="relative flex size-9 items-center justify-center rounded-full text-muted after:absolute after:-inset-1 hover:text-fg focus-visible:-outline-offset-2"
+                className="relative flex size-9 items-center justify-center rounded-full after:absolute after:-inset-1 hover:text-fg focus-visible:-outline-offset-2"
               >
                 <X className="size-3.5" aria-hidden="true" />
               </button>

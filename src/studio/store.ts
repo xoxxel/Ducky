@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { isEmptySlot, placeInside } from "@/studio/board";
 import { formatById } from "@/studio/formats";
 import { iconDataUrl, isSvgSource, loadImages } from "@/studio/images";
 import { clampWeight, loadFonts, onFontLoaded } from "@/studio/fonts";
@@ -91,6 +92,8 @@ type StudioState = {
   moveIntoGroup: (layerId: string, groupId: string) => void;
   moveOutOfGroup: (childId: string) => void;
   setGroupAlign: (groupId: string, align: GroupAlign) => void;
+  /** Moves a layer from beside the design into it. */
+  placeLayer: (id: string) => void;
   replaceImage: (src: string) => void;
   setBackgroundImage: (src: string | null) => void;
   deleteSelected: () => void;
@@ -177,6 +180,7 @@ function scaleChild(layer: ChildLayer, factor: number) {
     layer.strokeWidth *= factor;
   } else {
     layer.width *= factor;
+    if (layer.height) layer.height *= factor;
     layer.radius *= factor;
   }
 }
@@ -279,7 +283,7 @@ function makeImage(doc: DesignDoc, src: string, scale = 0.62): ImageLayer {
 
 /** An item inside a block is positioned by the block, so its own x/y stay at zero. */
 function asChild<T extends ChildLayer>(layer: T): T {
-  return { ...layer, x: 0, y: 0 };
+  return { ...layer, x: 0, y: 0, loose: undefined };
 }
 
 function mergeProjects(fromDb: ProjectRecord[], memory: ProjectRecord[]): ProjectRecord[] {
@@ -808,6 +812,7 @@ export const useStudio = create<StudioState>((set, get) => {
       layer.y = doc.height / 2;
       layer.locked = false;
       layer.hidden = false;
+      delete layer.loose;
       layer.name = nextName(doc, layer.name);
       commit((draft) => {
         draft.layers.push(layer);
@@ -825,6 +830,7 @@ export const useStudio = create<StudioState>((set, get) => {
         ...baseLayer(doc, name?.trim() ? name.trim().slice(0, 48) : nextName(doc, "Block")),
         x: source.x,
         y: source.y,
+        loose: source.loose,
         type: "group",
         direction: "column",
         align: "center",
@@ -849,7 +855,7 @@ export const useStudio = create<StudioState>((set, get) => {
       const group = found.layer;
       const placed: Layer[] = group.children.map((child) => {
         const world = childWorld(group, child.id);
-        return { ...child, x: world?.x ?? group.x, y: world?.y ?? group.y, rotation: world?.rotation ?? child.rotation };
+        return { ...child, x: world?.x ?? group.x, y: world?.y ?? group.y, rotation: world?.rotation ?? child.rotation, loose: group.loose };
       });
       commit((draft) => {
         const index = draft.layers.findIndex((layer) => layer.id === id);
@@ -938,6 +944,7 @@ export const useStudio = create<StudioState>((set, get) => {
           x: Math.round(world?.x ?? group.x) + (world ? 0 : unit),
           y: Math.round(world?.y ?? group.y) + (world ? 0 : unit),
           rotation: world?.rotation ?? child.rotation,
+          loose: parent.loose,
         });
       }, true);
       set({ selectedId: childId, editing: false });
@@ -955,12 +962,22 @@ export const useStudio = create<StudioState>((set, get) => {
       }, true);
     },
 
+    placeLayer: (id) => {
+      let placed = id;
+      commit((draft) => {
+        placed = placeInside(draft, id, measure);
+      }, true);
+      set({ selectedId: placed, editing: false });
+    },
+
     replaceImage: (src) => {
       const id = get().selectedId;
       if (!id) return;
       commit((draft) => {
         const layer = findLayer(draft, id)?.layer;
         if (layer && layer.type === "image") {
+          // A template's empty slot is a frame: the new picture is cut to it.
+          if (isEmptySlot(layer)) layer.height = measure(layer).h;
           layer.src = src;
           // A new picture starts with its own colors, and line-icon settings no longer apply.
           layer.svgColors = isSvgSource(src) ? "original" : undefined;
@@ -1056,6 +1073,7 @@ export const useStudio = create<StudioState>((set, get) => {
         const layer = draft.layers.find((item) => item.id === id);
         if (!layer) return;
         const size = measure(layer);
+        delete layer.loose;
         if (edge === "left") layer.x = size.w / 2;
         if (edge === "center") layer.x = draft.width / 2;
         if (edge === "right") layer.x = draft.width - size.w / 2;
@@ -1087,6 +1105,10 @@ export const useStudio = create<StudioState>((set, get) => {
         const sy = format.h / draft.height;
         const uniform = Math.min(sx, sy);
         for (const layer of draft.layers) {
+          if (layer.loose) {
+            layer.x += format.w - draft.width;
+            continue;
+          }
           layer.x *= sx;
           layer.y *= sy;
           if (layer.type === "text") {
@@ -1102,6 +1124,7 @@ export const useStudio = create<StudioState>((set, get) => {
             for (const child of layer.children) scaleChild(child, uniform);
           } else {
             layer.width *= sx;
+            if (layer.height) layer.height *= sx;
           }
         }
         draft.width = format.w;

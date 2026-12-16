@@ -76,7 +76,6 @@ export default function AiImagePanel() {
   if (!doc) return null;
   const { target, context } = planPicture(doc, selectedId);
   const suggested = selectSkill(context);
-  const replaces = target.kind === "layer" && target.id === selectedId;
   const ready = !!draft.subject.trim() && online && (!needsPasscode || !!passcode.trim());
   const message = error ?? (online ? null : "You’re offline. Connect to the internet to make an image.");
 
@@ -203,7 +202,7 @@ export default function AiImagePanel() {
               <p className="flex min-w-0 flex-1 items-center gap-2 text-xs tabular-nums text-faint">
                 <span className="size-3 shrink-0 rounded-full ring-1 ring-inset ring-white/20" style={{ background: context.mainColor }} aria-hidden="true" />
                 <span className="truncate">
-                  {replaces ? "Selected image" : USE_NAMES[context.use]} · {context.width}×{context.height}
+                  {target.kind === "layer" ? "Frame" : USE_NAMES[context.use]} · {context.width}×{context.height}
                 </span>
               </p>
               <button

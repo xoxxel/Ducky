@@ -489,7 +489,9 @@ function ImageInspector({ layer }: { layer: Extract<Layer, { type: "image" }> })
         })} />
       ) : null}
       <SliderField label="Width" min={24} max={2400} value={layer.width} onChange={(width) => live(layer.id, (item) => {
-        if (item.type === "image") item.width = width;
+        if (item.type !== "image") return;
+        if (item.height) item.height *= width / item.width;
+        item.width = width;
       })} />
       <SliderField label="Corner" min={0} max={400} value={layer.radius} onChange={(radius) => live(layer.id, (item) => {
         if (item.type === "image") item.radius = radius;
