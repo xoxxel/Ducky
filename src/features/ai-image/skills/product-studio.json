@@ -1,9 +1,9 @@
 {
   "id": "product-studio",
-  "version": 1,
+  "version": 2,
   "name": "Product studio",
   "description": "Realistic close-up photo of a car part in low, precise light",
   "uses": ["content", "compare", "end"],
   "tones": ["dark", "color"],
-  "prompt": "A realistic close-up studio photograph of: \"{{subject}}\". Show the real car part accurately, with true proportions and natural metal, rubber and plastic textures, seen at a slight three-quarter angle. Low, precise lighting: one soft main light and a thin rim light that draws the outline, sharp focus on the part and a soft contact shadow. The backdrop is one seamless, plain surface in {{background}}, without props or scenery. The part is shown small enough to fit entirely inside the area given here, with a clear margin of empty background above it; text will be printed right above that area, so when in doubt make the part smaller or lay it on its side. {{composition}}"
+  "prompt": "A realistic close-up studio photograph of: \"{subject}\". Show the real car part accurately, with true proportions and natural metal, rubber and plastic textures, seen at a slight three-quarter angle. Low, precise lighting: one soft main light and a thin rim light that draws the outline, sharp focus on the part and a soft contact shadow. The backdrop is one seamless, plain surface in {background}, without props or scenery. The part is shown small enough to fit entirely inside the area given here, with a clear margin of empty background above it; text will be printed right above that area, so when in doubt make the part smaller or lay it on its side. {space}"
 }

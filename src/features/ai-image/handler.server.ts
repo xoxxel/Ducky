@@ -23,9 +23,15 @@ const MAX_BODY = 8_000;
 
 const side = z.number().min(1).max(10_000);
 const part = z.number().min(0).max(1);
+/** Longest text of a style made by the user. */
+const MAX_LOOK = 1500;
 const color = z.string().regex(/^#[\da-f]{6}$/i);
 const requestShape = z.object({
   skill: z.string().max(60).default("auto"),
+  /** The text of the user's own style, instead of `skill`. */
+  look: z.string().trim().min(1).max(MAX_LOOK).optional(),
+  /** On one flat color, for the browser to remove. */
+  cutout: z.boolean().default(false),
   subject: z.string().trim().min(1).max(500),
   context: z.object({
     width: side,
@@ -69,11 +75,11 @@ async function generate(request: Request): Promise<Response> {
   if (!passcodeMatches(request.headers.get("x-ducky-passcode"))) {
     throw new ImageError("bad_passcode", "The passcode is missing or not right.");
   }
-  const { skill: wanted, subject, context } = await readRequest(request);
-  const skill = wanted === "auto" ? selectSkill(context) : skillById(wanted);
+  const { skill: wanted, look, cutout, subject, context } = await readRequest(request);
+  const skill = look ? { id: "own", prompt: look } : wanted === "auto" ? selectSkill(context) : skillById(wanted);
   if (!skill) throw new ImageError("bad_request", `There is no skill called “${wanted}”.`);
   const size = closestSize(context.width, context.height);
-  const prompt = buildPrompt(skill, subject, { ...context, freeArea: areaBeforeCrop(context.freeArea, context, size) });
+  const prompt = buildPrompt(skill.prompt, subject, { ...context, freeArea: areaBeforeCrop(context.freeArea, context, size) }, cutout);
   const { bytes, type } = await makePicture(prompt, size, request.signal);
   return new Response(bytes, { headers: { "content-type": type, "x-ducky-skill": skill.id } });
 }

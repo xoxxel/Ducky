@@ -1,9 +1,9 @@
 {
   "id": "technical-sketch",
-  "version": 1,
+  "version": 2,
   "name": "Technical sketch",
   "description": "Pencil drawing of a car part on pure white",
   "uses": ["content", "compare"],
   "tones": ["light"],
-  "prompt": "A precise technical pencil drawing of: \"{{subject}}\". Fine, confident graphite lines with accurate proportions, a few light construction lines and sparse, delicate hatching; no heavy shading and no cast shadow. At most one small detail is tinted with {{accent}} pencil. It is drawn directly on a perfectly clean, flat background in {{background}}, with no paper texture, sheet edges, dimensions, labels or callouts. The part is drawn small enough to fit entirely inside the area given here, with a clear margin of empty background above it; text will be printed right above that area, so when in doubt make the part smaller or lay it on its side. {{composition}}"
+  "prompt": "A precise technical pencil drawing of: \"{subject}\". Fine, confident graphite lines with accurate proportions, a few light construction lines and sparse, delicate hatching; no heavy shading and no cast shadow. At most one small detail is tinted with {accent} pencil. It is drawn directly on a perfectly clean, flat background in {background}, with no paper texture, sheet edges, dimensions, labels or callouts. The part is drawn small enough to fit entirely inside the area given here, with a clear margin of empty background above it; text will be printed right above that area, so when in doubt make the part smaller or lay it on its side. {space}"
 }

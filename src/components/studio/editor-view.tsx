@@ -5,11 +5,12 @@ import {
   Circle,
   Copy,
   Download,
+  Frame,
   GripHorizontal,
   Group,
   ImagePlus,
+  Layers,
   LibraryBig,
-  Frame,
   LogIn,
   LogOut,
   Minus,
@@ -269,6 +270,19 @@ export function EditorView() {
             onBlur={() => scrub.end()}
             className="h-9 min-w-0 flex-1 bg-transparent text-sm font-medium text-fg outline-none"
           />
+          {/* Up here, so it never covers the design. Desktops always show these settings. */}
+          <div className="lg:hidden">
+            <IconButton
+              label="Canvas settings"
+              onClick={() => {
+                setElementsOpen(false);
+                useStudio.getState().select(null);
+                useStudio.getState().setSheet("inspect");
+              }}
+            >
+              <Frame className="size-4" />
+            </IconButton>
+          </div>
           <IconButton label="Undo" disabled={past === 0} onClick={() => useStudio.getState().undo()}>
             <Undo2 className="size-4" />
           </IconButton>
@@ -377,12 +391,12 @@ export function EditorView() {
                   <GripHorizontal className="size-5" aria-hidden="true" />
                   <span className="sr-only">Drag up or down to resize. Use arrow keys, Home, or End.</span>
                 </button>
-                <span className="min-w-0 flex-1 truncate px-2 text-sm font-medium">{layer ? layer.name : "Canvas"}</span>
+                <span className="min-w-0 flex-1 truncate px-2 text-sm font-medium">{sheet === "layers" ? "Layers" : layer ? layer.name : "Canvas"}</span>
                 <button type="button" onClick={() => useStudio.getState().setSheet("none")} className="min-h-11 rounded-md px-2 text-sm text-muted hover:text-fg">
                   Done
                 </button>
               </div>
-              <div className="flex min-h-0 flex-1 flex-col overflow-hidden"><Inspector /></div>
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{sheet === "layers" ? <LayersPanel /> : <Inspector />}</div>
             </div>
           ) : (
             <>
@@ -477,12 +491,11 @@ export function EditorView() {
                   }}>
                     <LibraryBig className="size-5" />
                   </TabButton>
-                  <TabButton label="Canvas" onClick={() => {
+                  <TabButton label="Layers" onClick={() => {
                     setElementsOpen(false);
-                    useStudio.getState().select(null);
-                    useStudio.getState().setSheet("inspect");
+                    useStudio.getState().setSheet("layers");
                   }}>
-                    <Frame className="size-5" />
+                    <Layers className="size-5" />
                   </TabButton>
                 </div>
               </div>

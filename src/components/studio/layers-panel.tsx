@@ -31,8 +31,7 @@ function editLayer(id: string) {
   state.setSheet("inspect");
 }
 
-/** `compact` is the tree in the corner of a phone: only the selected layer shows its actions. */
-export function LayersPanel({ compact = false }: { compact?: boolean }) {
+export function LayersPanel() {
   const doc = useStudio((state) => state.doc);
   const selectedId = useStudio((state) => state.selectedId);
   const select = useStudio((state) => state.select);
@@ -52,34 +51,32 @@ export function LayersPanel({ compact = false }: { compact?: boolean }) {
         <span className="text-xs tabular-nums text-faint">{rows.length}</span>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-        {compact ? null : (
-          <button
-            type="button"
-            onClick={() => select(null)}
-            className={
-              selectedId
-                ? "mb-1 flex h-10 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-muted hover:bg-elevated"
-                : "mb-1 flex h-10 w-full items-center gap-2 rounded-md bg-elevated px-2 text-left text-sm text-fg"
-            }
-          >
-            <Square className="size-4 text-faint" />
-            Canvas
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => select(null)}
+          className={
+            selectedId
+              ? "mb-1 flex h-10 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-muted hover:bg-elevated"
+              : "mb-1 flex h-10 w-full items-center gap-2 rounded-md bg-elevated px-2 text-left text-sm text-fg"
+          }
+        >
+          <Square className="size-4 text-faint" />
+          Canvas
+        </button>
         {rows.length === 0 ? (
           <p className="px-2 py-6 text-center text-sm text-muted">No layers yet</p>
         ) : (
-          rows.map((layer) => <Branch key={layer.id} layer={layer} selectedId={selectedId} compact={compact} onMenu={openMenu} />)
+          rows.map((layer) => <Branch key={layer.id} layer={layer} selectedId={selectedId} onMenu={openMenu} />)
         )}
         {beside.length > 0 ? (
           <>
             <p className="px-1 pb-1.5 pt-3 text-xs text-faint">Beside the design, not exported</p>
             {beside.map((layer) => (
-              <Branch key={layer.id} layer={layer} selectedId={selectedId} compact={compact} onMenu={openMenu} />
+              <Branch key={layer.id} layer={layer} selectedId={selectedId} onMenu={openMenu} />
             ))}
           </>
         ) : null}
-        {rows.length > 0 && !compact ? (
+        {rows.length > 0 ? (
           <p className="px-2 pt-2 text-xs leading-relaxed text-faint">
             {coarsePointer() ? "Tap the pencil to edit. Long-press a layer for more options." : "Right-click a layer for more options."}
           </p>
@@ -100,7 +97,7 @@ export function LayersPanel({ compact = false }: { compact?: boolean }) {
   );
 }
 
-type RowProps = { compact: boolean; onMenu: (id: string, x: number, y: number) => void };
+type RowProps = { onMenu: (id: string, x: number, y: number) => void };
 
 /** A layer, and under a block the items in it. */
 function Branch({ layer, selectedId, ...row }: { layer: Layer; selectedId: string | null } & RowProps) {
@@ -122,7 +119,6 @@ function LayerRow({
   layer,
   selected,
   nested = false,
-  compact,
   onMenu,
 }: {
   layer: Layer;
@@ -168,8 +164,55 @@ function LayerRow({
     if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > MOVE_TOLERANCE) cancelPress();
   }
 
-  const actions = (
-    <>
+  return (
+    <div
+      onClick={() => {
+        if (longPressed.current) {
+          longPressed.current = false;
+          return;
+        }
+        select(layer.id);
+      }}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={cancelPress}
+      onPointerCancel={cancelPress}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        // Android also fires contextmenu on long-press; the timer already opened the menu then.
+        if (longPressed.current) return;
+        cancelPress();
+        onMenu(layer.id, event.clientX, event.clientY);
+      }}
+      className={cx("mb-1 flex select-none items-center gap-1 rounded-md px-1 [-webkit-touch-callout:none]", selected ? "bg-elevated" : "hover:bg-surface")}
+    >
+      <button
+        type="button"
+        aria-label={layer.hidden ? "Show layer" : "Hide layer"}
+        onClick={(event) => {
+          event.stopPropagation();
+          toggleHide(layer.id);
+        }}
+        className="flex size-9 shrink-0 items-center justify-center text-faint hover:text-fg"
+      >
+        {layer.hidden ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+      </button>
+      <Mark layer={layer} />
+      {touch ? (
+        <span className={cx("min-w-0 flex-1 truncate py-2.5 pr-2 text-sm", layer.hidden ? "text-faint" : "text-fg")}>{layer.name}</span>
+      ) : (
+        <input
+          value={layer.name}
+          aria-label="Layer name"
+          onFocus={() => select(layer.id)}
+          onChange={(event) => {
+            const name = event.target.value;
+            scrub.change(() => renameLayer(layer.id, name, false));
+          }}
+          onBlur={() => scrub.end()}
+          className="h-9 min-w-0 flex-1 bg-transparent text-sm text-fg outline-none"
+        />
+      )}
       <button
         type="button"
         aria-label={`Edit ${layer.name}`}
@@ -217,68 +260,6 @@ function LayerRow({
       >
         {layer.locked ? <Lock className="size-4" /> : <LockOpen className="size-4" />}
       </button>
-    </>
-  );
-
-  return (
-    <div
-      onClick={() => {
-        if (longPressed.current) {
-          longPressed.current = false;
-          return;
-        }
-        select(layer.id);
-      }}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={cancelPress}
-      onPointerCancel={cancelPress}
-      onContextMenu={(event) => {
-        event.preventDefault();
-        // Android also fires contextmenu on long-press; the timer already opened the menu then.
-        if (longPressed.current) return;
-        cancelPress();
-        onMenu(layer.id, event.clientX, event.clientY);
-      }}
-      className={cx(
-        "mb-1 flex select-none items-center gap-1 rounded-md px-1 [-webkit-touch-callout:none]",
-        compact && "flex-wrap",
-        selected ? "bg-elevated" : "hover:bg-surface",
-      )}
-    >
-      <button
-        type="button"
-        aria-label={layer.hidden ? "Show layer" : "Hide layer"}
-        onClick={(event) => {
-          event.stopPropagation();
-          toggleHide(layer.id);
-        }}
-        className="flex size-9 shrink-0 items-center justify-center text-faint hover:text-fg"
-      >
-        {layer.hidden ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-      </button>
-      <Mark layer={layer} />
-      {touch ? (
-        <span className={cx("min-w-0 flex-1 truncate py-2.5 pr-2 text-sm", layer.hidden ? "text-faint" : "text-fg")}>{layer.name}</span>
-      ) : (
-        <input
-          value={layer.name}
-          aria-label="Layer name"
-          onFocus={() => select(layer.id)}
-          onChange={(event) => {
-            const name = event.target.value;
-            scrub.change(() => renameLayer(layer.id, name, false));
-          }}
-          onBlur={() => scrub.end()}
-          className="h-9 min-w-0 flex-1 bg-transparent text-sm text-fg outline-none"
-        />
-      )}
-      {compact ? (
-        layer.locked && !selected ? <Lock className="mr-2 size-3.5 shrink-0 text-faint" aria-label="Locked" /> : null
-      ) : (
-        actions
-      )}
-      {compact && selected ? <div className="flex w-full justify-between pb-0.5 pl-9 pr-1">{actions}</div> : null}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Pipette, X } from "lucide-react";
 import { useColorSampler } from "@/components/studio/color-sampler";
+import { clamp, hexToHsv, hsvToHex, normalizeHex, type Hsv } from "@/studio/color";
 import { useStudio } from "@/studio/store";
 
 export function cx(...parts: Array<string | false | null | undefined>) {
@@ -407,13 +408,6 @@ export function ColorField({
     scrub.change(() => onChange(normalized));
   }
 
-  function moveColorPoint(event: PointerEvent<HTMLDivElement>) {
-    const rect = event.currentTarget.getBoundingClientRect();
-    const saturation = clamp((event.clientX - rect.left) / rect.width, 0, 1);
-    const brightness = 1 - clamp((event.clientY - rect.top) / rect.height, 0, 1);
-    applyHsv({ ...hsv, saturation, brightness });
-  }
-
   const quickColors = ["#ffffff", "#16171b", "#8eb4ff", "#f0674f", "#f2c14e", "#36b89a", "#d7b07a", "#7d9a78"];
   const swatches = [...sampler.recentColors, ...quickColors.filter((color) => !sampler.recentColors.includes(color))].slice(0, 10);
 
@@ -462,44 +456,7 @@ export function ColorField({
       {sampler.active ? <p role="status" className="text-xs text-accent">Tap the canvas to pick a color.</p> : null}
       {open ? (
         <div className="flex flex-col gap-2.5 rounded-lg bg-bg p-2.5 ring-1 ring-inset ring-line">
-          <div
-            role="slider"
-            aria-label="Saturation and brightness"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(hsv.saturation * 100)}
-            aria-valuetext={`Saturation ${Math.round(hsv.saturation * 100)}%, brightness ${Math.round(hsv.brightness * 100)}%`}
-            tabIndex={0}
-            onPointerDown={(event) => {
-              event.currentTarget.setPointerCapture(event.pointerId);
-              moveColorPoint(event);
-            }}
-            onPointerMove={(event) => {
-              if (event.currentTarget.hasPointerCapture(event.pointerId)) moveColorPoint(event);
-            }}
-            onPointerUp={() => scrub.end()}
-            onPointerCancel={() => scrub.end()}
-            onKeyDown={(event) => {
-              const amount = event.shiftKey ? 0.1 : 0.02;
-              if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) return;
-              event.preventDefault();
-              const next = { ...hsv };
-              if (event.key === "ArrowLeft") next.saturation = clamp(next.saturation - amount, 0, 1);
-              if (event.key === "ArrowRight") next.saturation = clamp(next.saturation + amount, 0, 1);
-              if (event.key === "ArrowUp") next.brightness = clamp(next.brightness + amount, 0, 1);
-              if (event.key === "ArrowDown") next.brightness = clamp(next.brightness - amount, 0, 1);
-              applyHsv(next);
-            }}
-            onKeyUp={() => scrub.end()}
-            className="relative h-32 w-full touch-none overflow-hidden rounded-md outline-none focus-visible:ring-2 focus-visible:ring-accent"
-            style={{ background: `linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent), hsl(${hsv.hue} 100% 50%)` }}
-          >
-            <span
-              className="pointer-events-none absolute size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.35),0_1px_3px_rgba(0,0,0,0.6)]"
-              style={{ left: `${hsv.saturation * 100}%`, top: `${(1 - hsv.brightness) * 100}%`, background: none ? "transparent" : shown }}
-            />
-          </div>
-          <HueBar hue={hsv.hue} onChange={(hue) => applyHsv({ ...hsv, hue })} onEnd={() => scrub.end()} />
+          <ColorSpace hsv={hsv} onChange={applyHsv} onEnd={() => scrub.end()} />
           <div className="flex items-center gap-1.5 overflow-x-auto">
             {allowNone ? (
               <button
@@ -527,6 +484,59 @@ export function ColorField({
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** Saturation and brightness area with a hue bar under it. */
+export function ColorSpace({ hsv, onChange, onEnd }: { hsv: Hsv; onChange: (hsv: Hsv) => void; onEnd: () => void }) {
+  function moveColorPoint(event: PointerEvent<HTMLDivElement>) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const saturation = clamp((event.clientX - rect.left) / rect.width, 0, 1);
+    const brightness = 1 - clamp((event.clientY - rect.top) / rect.height, 0, 1);
+    onChange({ ...hsv, saturation, brightness });
+  }
+
+  return (
+    <>
+      <div
+        role="slider"
+        aria-label="Saturation and brightness"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(hsv.saturation * 100)}
+        aria-valuetext={`Saturation ${Math.round(hsv.saturation * 100)}%, brightness ${Math.round(hsv.brightness * 100)}%`}
+        tabIndex={0}
+        onPointerDown={(event) => {
+          event.currentTarget.setPointerCapture(event.pointerId);
+          moveColorPoint(event);
+        }}
+        onPointerMove={(event) => {
+          if (event.currentTarget.hasPointerCapture(event.pointerId)) moveColorPoint(event);
+        }}
+        onPointerUp={() => onEnd()}
+        onPointerCancel={() => onEnd()}
+        onKeyDown={(event) => {
+          const amount = event.shiftKey ? 0.1 : 0.02;
+          if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) return;
+          event.preventDefault();
+          const next = { ...hsv };
+          if (event.key === "ArrowLeft") next.saturation = clamp(next.saturation - amount, 0, 1);
+          if (event.key === "ArrowRight") next.saturation = clamp(next.saturation + amount, 0, 1);
+          if (event.key === "ArrowUp") next.brightness = clamp(next.brightness + amount, 0, 1);
+          if (event.key === "ArrowDown") next.brightness = clamp(next.brightness - amount, 0, 1);
+          onChange(next);
+        }}
+        onKeyUp={() => onEnd()}
+        className="relative h-32 w-full touch-none overflow-hidden rounded-md outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        style={{ background: `linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent), hsl(${hsv.hue} 100% 50%)` }}
+      >
+        <span
+          className="pointer-events-none absolute size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.35),0_1px_3px_rgba(0,0,0,0.6)]"
+          style={{ left: `${hsv.saturation * 100}%`, top: `${(1 - hsv.brightness) * 100}%`, background: hsvToHex(hsv) }}
+        />
+      </div>
+      <HueBar hue={hsv.hue} onChange={(hue) => onChange({ ...hsv, hue })} onEnd={() => onEnd()} />
+    </>
   );
 }
 
@@ -603,46 +613,6 @@ function HueBar({ hue, onChange, onEnd }: { hue: number; onChange: (hue: number)
       />
     </div>
   );
-}
-
-type Hsv = { hue: number; saturation: number; brightness: number };
-
-function clamp(value: number, min: number, max: number) {
-  return Math.min(max, Math.max(min, value));
-}
-
-function hexToHsv(hex: string): Hsv {
-  const normalized = normalizeHex(hex) ?? "#8eb4ff";
-  const red = Number.parseInt(normalized.slice(1, 3), 16) / 255;
-  const green = Number.parseInt(normalized.slice(3, 5), 16) / 255;
-  const blue = Number.parseInt(normalized.slice(5, 7), 16) / 255;
-  const max = Math.max(red, green, blue);
-  const min = Math.min(red, green, blue);
-  const delta = max - min;
-  let hue = 0;
-  if (delta) {
-    if (max === red) hue = 60 * (((green - blue) / delta) % 6);
-    else if (max === green) hue = 60 * ((blue - red) / delta + 2);
-    else hue = 60 * ((red - green) / delta + 4);
-  }
-  return { hue: (hue + 360) % 360, saturation: max === 0 ? 0 : delta / max, brightness: max };
-}
-
-function hsvToHex({ hue, saturation, brightness }: Hsv): string {
-  const chroma = brightness * saturation;
-  const second = chroma * (1 - Math.abs(((hue / 60) % 2) - 1));
-  const offset = brightness - chroma;
-  const channels = hue < 60 ? [chroma, second, 0] : hue < 120 ? [second, chroma, 0] : hue < 180 ? [0, chroma, second] : hue < 240 ? [0, second, chroma] : hue < 300 ? [second, 0, chroma] : [chroma, 0, second];
-  return `#${channels.map((channel) => Math.round((channel! + offset) * 255).toString(16).padStart(2, "0")).join("")}`;
-}
-
-function normalizeHex(value: string): string | null {
-  const trimmed = value.trim();
-  if (/^#[0-9a-f]{6}$/i.test(trimmed)) return trimmed.toLowerCase();
-  if (/^#[0-9a-f]{3}$/i.test(trimmed)) {
-    return `#${trimmed.slice(1).split("").map((channel) => channel + channel).join("")}`.toLowerCase();
-  }
-  return null;
 }
 
 export function FieldLabel({ children }: { children: ReactNode }) {

@@ -1,5 +1,6 @@
 /** Browser side of the API: the request, the stored passcode, and fitting the picture to its place. */
 import type { PictureContext } from "./context.ts";
+import { cutOut } from "./cutout.ts";
 
 /** Empty on the website (same address); the Android app has no server of its own and calls the site. */
 const API = `${import.meta.env?.VITE_DUCKY_API_URL ?? ""}/api/ai/image`;
@@ -47,10 +48,10 @@ export async function isConfigured(): Promise<boolean> {
 }
 
 export async function requestPicture(
-  input: { skill: string; subject: string; context: PictureContext },
+  input: { skill: string; look?: string; cutout: boolean; subject: string; context: PictureContext },
   passcode: string,
   signal: AbortSignal,
-): Promise<{ picture: Blob; skill: string }> {
+): Promise<Blob> {
   if (!navigator.onLine) throw unreachable();
   // Request headers can't hold other letters, e.g. from a Persian keyboard.
   if (!/^[\x21-\x7e]+$/.test(passcode)) throw new RequestError("bad_passcode", "The passcode only has English letters, digits and signs.");
@@ -62,7 +63,7 @@ export async function requestPicture(
       signal,
     });
     if (response.ok && response.headers.get("content-type")?.startsWith("image/")) {
-      return { picture: await response.blob(), skill: response.headers.get("x-ducky-skill") ?? input.skill };
+      return await response.blob();
     }
     const answer = (await response.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
     throw new RequestError(answer?.error?.code ?? "provider_error", answer?.error?.message ?? "The server couldn’t make the picture. Try again.");
@@ -93,8 +94,12 @@ export function planCrop(source: Sides, wanted: Sides): { x: number; y: number; 
   return { x: (source.width - width) / 2, y: (source.height - height) / 2, width, height, out };
 }
 
-/** Crops, never stretches, and embeds the result: designs can only hold pictures as data URLs. */
-export async function cropPicture(picture: Blob, wanted: Sides, behind: string): Promise<string> {
+/**
+ * Crops, never stretches, and embeds the result: designs can only hold pictures as data URLs.
+ * With `behind` null the background is removed as well and only the subject is left; `part` says
+ * which fraction of the wanted area that is, or is null when there was no plain background.
+ */
+export async function cropPicture(picture: Blob, wanted: Sides, behind: string | null): Promise<{ src: string; part: { x: number; y: number; w: number; h: number } | null }> {
   const bitmap = await createImageBitmap(picture);
   try {
     const plan = planCrop(bitmap, wanted);
@@ -103,11 +108,21 @@ export async function cropPicture(picture: Blob, wanted: Sides, behind: string):
     canvas.height = plan.out.height;
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("No canvas");
-    ctx.fillStyle = behind;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    if (behind) {
+      ctx.fillStyle = behind;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(bitmap, plan.x, plan.y, plan.width, plan.height, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL("image/jpeg", 0.92);
+    const { width, height } = canvas;
+    const pixels = behind ? null : ctx.getImageData(0, 0, width, height);
+    const box = pixels && cutOut(pixels.data, width, height);
+    if (!pixels || !box) return { src: canvas.toDataURL("image/jpeg", 0.92), part: null };
+    canvas.width = box.w;
+    canvas.height = box.h;
+    ctx.putImageData(pixels, -box.x, -box.y);
+    // Browsers that can't write WebP give a PNG here, which is only larger.
+    return { src: canvas.toDataURL("image/webp", 0.92), part: { x: box.x / width, y: box.y / height, w: box.w / width, h: box.h / height } };
   } finally {
     bitmap.close();
   }

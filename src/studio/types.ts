@@ -73,7 +73,7 @@ export type ImageLayer = LayerBase & {
   /** Set when the image came from the icon library. */
   icon?: string;
   /** Set when the picture was made with AI, so it can be made again. */
-  ai?: { skill: string; subject: string };
+  ai?: { skill: string; subject: string; color?: string; shape?: string; /** Its background was removed. */ cutout?: boolean };
 };
 
 export type ChildLayer = TextLayer | ShapeLayer | ImageLayer;

@@ -76,3 +76,19 @@
 @keyframes ai-pill {
   from { opacity: 0; translate: 0 6px; }
 }
+
+/* The panel's own small movements. */
+@media (prefers-reduced-motion: no-preference) {
+  .ai-menu {
+    animation: ai-menu 0.16s ease-out;
+  }
+  .ai-reveal {
+    animation: ai-reveal 0.2s ease-out;
+  }
+}
+@keyframes ai-menu {
+  from { opacity: 0; transform: scale(0.96); }
+}
+@keyframes ai-reveal {
+  from { opacity: 0; translate: 0 4px; }
+}
