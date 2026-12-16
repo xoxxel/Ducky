@@ -31,6 +31,7 @@ import {
   LogOut,
   Minus,
   Plus,
+  Sparkles,
   Square,
   Trash2,
   Type,
@@ -38,6 +39,7 @@ import {
 } from "lucide-react";
 import { ColorField, FieldLabel, IconButton, NumberField, Segmented, SliderField, cx, useScrub } from "@/components/studio/controls";
 import { useImageRequest } from "@/components/studio/image-request";
+import { openAiImage } from "@/features/ai-image";
 import { FORMATS } from "@/studio/formats";
 import { FontPicker, WeightPicker } from "@/components/studio/font-picker";
 import { fontStack } from "@/studio/fonts";
@@ -224,6 +226,7 @@ function CanvasInspector() {
           >
             {bg.image ? "Replace image" : "Add image"}
           </button>
+          <AiButton onClick={() => openAiImage({ from: "background" })} />
           {bg.image ? (
             <button
               type="button"
@@ -453,13 +456,16 @@ function ImageInspector({ layer }: { layer: Extract<Layer, { type: "image" }> })
   const requestImage = useImageRequest();
   return (
     <Section title="Image">
-      <button
-        type="button"
-        onClick={() => requestImage("replace")}
-        className="h-10 rounded-md bg-fg text-sm font-medium text-bg hover:opacity-90"
-      >
-        {layer.icon ? "Replace with an image" : "Replace image"}
-      </button>
+      <div className="flex gap-2">
+        <button
+          type="button"
+          onClick={() => requestImage("replace")}
+          className="h-10 flex-1 rounded-md bg-fg text-sm font-medium text-bg hover:opacity-90"
+        >
+          {layer.icon ? "Replace with an image" : "Replace image"}
+        </button>
+        <AiButton onClick={() => openAiImage({ from: "layer", id: layer.id })} />
+      </div>
       {/^data:image\/svg\+xml[;,]/i.test(layer.src) ? (
         <>
           <Segmented
@@ -496,6 +502,20 @@ function ImageInspector({ layer }: { layer: Extract<Layer, { type: "image" }> })
       })} />
       <CommonLayout layer={layer} />
     </Section>
+  );
+}
+
+function AiButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label="Generate with AI"
+      title="Generate with AI"
+      onClick={onClick}
+      className="flex size-10 shrink-0 items-center justify-center rounded-md text-muted ring-1 ring-inset ring-line hover:text-fg"
+    >
+      <Sparkles className="size-4" aria-hidden="true" />
+    </button>
   );
 }
 
