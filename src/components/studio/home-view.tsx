@@ -63,9 +63,7 @@ export function HomeView() {
     <div className="min-h-dvh bg-bg text-fg lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
       <aside className="sticky top-0 z-20 hidden h-dvh flex-col border-r border-line bg-surface/40 px-4 py-5 lg:flex">
         <a href="#workspace" className="flex items-center gap-3 rounded-md px-2 py-1.5" aria-label="Ducky workspace home">
-          <span className="flex size-9 items-center justify-center rounded-md bg-fg text-bg">
-            <img src="/ducky-icon.png" alt="" className="size-full rounded-full object-cover" />
-          </span>
+          <img src="/ducky-icon.png" alt="" className="size-10" />
           <span>
             <span className="block text-sm font-semibold tracking-tight">Ducky</span>
             <span className="mt-0.5 block text-xs text-faint">Design workspace</span>
@@ -102,9 +100,7 @@ export function HomeView() {
       <div id="workspace" className="min-w-0">
         <header className="sticky top-0 z-10 flex h-14 items-center justify-between border-b border-line bg-bg/95 px-4 backdrop-blur-sm pt-safe lg:px-8">
           <div className="flex items-center gap-2 lg:hidden">
-            <span className="flex size-8 items-center justify-center rounded-md bg-fg text-bg">
-              <img src="/ducky-icon.png" alt="" className="size-full rounded-full object-cover" />
-            </span>
+            <img src="/ducky-icon.png" alt="" className="size-9" />
             <span className="text-sm font-semibold tracking-tight">Ducky</span>
           </div>
           <p className="hidden text-sm font-medium text-muted lg:block">
@@ -131,23 +127,27 @@ export function HomeView() {
         </header>
 
         <main className="mx-auto flex w-full max-w-7xl flex-col gap-7 px-4 py-6 pb-16 sm:px-6 lg:gap-10 lg:px-10 lg:py-10">
-          <section aria-labelledby="welcome-title" className="flex items-center gap-4 rounded-2xl bg-surface p-4 shadow-ring sm:p-6">
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-medium uppercase tracking-[0.16em] text-accent">Your creative workspace</p>
-              <h1 id="welcome-title" className="mt-2 text-2xl font-semibold tracking-tight sm:text-4xl">What will you make today?</h1>
+          {/* The duck is taller than the card, so its hair sticks out of the top. */}
+          <section aria-labelledby="welcome-title" className="relative mt-3 flex min-h-48 items-center rounded-3xl bg-duck text-bg sm:mt-6 sm:min-h-64 lg:min-h-72">
+            <div className="relative z-10 w-1/2 py-5 pl-5 sm:w-3/5 sm:py-8 sm:pl-10 lg:pl-12">
+              <h1 id="welcome-title" className="text-2xl font-bold leading-tight tracking-tight sm:text-5xl lg:text-6xl">What will you make today?</h1>
+              <p className="mt-3 hidden text-base font-medium sm:block">Posts, stories and covers, ready to share.</p>
               <button
                 type="button"
                 onClick={() => setCreating(true)}
-                className="mt-4 inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-fg px-5 text-sm font-semibold text-bg transition-opacity hover:opacity-90 active:opacity-80"
+                className="mt-4 inline-flex min-h-12 max-w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-bg px-4 text-sm font-semibold text-fg transition-colors hover:bg-raised active:bg-raised sm:mt-6 sm:px-6"
               >
-                <Plus className="size-4" aria-hidden="true" />
-                New design{currentFolder ? ` in ${currentFolder.name}` : ""}
+                <Plus className="size-4 shrink-0" aria-hidden="true" />
+                New design
+                {currentFolder ? <span className="hidden truncate sm:inline">in {currentFolder.name}</span> : null}
               </button>
             </div>
             <img
-              src="/ducky-mascot.jpg"
-              alt="Ducky, a cheerful duck artist wearing a paint-splattered beret and holding a paintbrush"
-              className="aspect-square w-24 shrink-0 rounded-xl object-cover shadow-ring sm:w-40 lg:w-48"
+              src="/ducky-hero.webp"
+              alt="Ducky, a green duck with swept-back hair and a black hoodie, raising an eyebrow"
+              width={632}
+              height={760}
+              className="pointer-events-none absolute bottom-0 right-3 h-44 w-auto min-[380px]:h-52 sm:right-8 sm:h-80 lg:right-14 lg:h-88"
             />
           </section>
 

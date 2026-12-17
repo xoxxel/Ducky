@@ -153,6 +153,9 @@
   --color-accent: #8eb4ff;
   --color-danger: #ff9a9a;
 
+  /* The colors behind the duck in the app icon. */
+  --background-image-duck: linear-gradient(75deg, #a96bff, #4f83fb 22%, #5fe88a 46%, #fff04a 72%, #ff8078);
+
   --shadow-ring: 0 0 0 1px rgba(255, 255, 255, 0.08);
   --shadow-pop: 0 16px 48px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.08);
 
