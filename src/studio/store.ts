@@ -32,6 +32,7 @@ import type {
 } from "@/studio/types";
 
 export type Sheet = "none" | "layers" | "inspect";
+export type HomeTab = "projects" | "recent";
 
 type StudioState = {
   booted: boolean;
@@ -42,6 +43,8 @@ type StudioState = {
   folders: Folder[];
   /** Folder shown in the library; null = all designs. New designs go here. */
   folderId: string | null;
+  /** What the home screen lists: folders and loose designs, or the designs edited last. */
+  homeTab: HomeTab;
   mode: "home" | "edit";
   doc: DesignDoc | null;
   selectedId: string | null;
@@ -59,12 +62,16 @@ type StudioState = {
   duplicateProject: (id: string) => Promise<void>;
   deleteProject: (id: string) => Promise<void>;
   setFolder: (id: string | null) => void;
+  showRecent: () => void;
   createFolder: (name: string) => string;
   renameFolder: (id: string, name: string) => void;
   deleteFolder: (id: string) => void;
   moveProject: (id: string, folderId: string | null) => Promise<void>;
   renameProject: (id: string, title: string) => Promise<void>;
-  backup: (ids?: string[]) => Promise<void>;
+  /** Saves every design and folder in one file. */
+  backup: () => Promise<void>;
+  exportProject: (id: string) => Promise<void>;
+  exportFolder: (id: string) => Promise<void>;
   importFile: (text: string) => Promise<void>;
   flush: () => Promise<void>;
   undo: () => void;
@@ -388,6 +395,15 @@ export const useStudio = create<StudioState>((set, get) => {
     if (!get().gesturing) scheduleSave();
   }
 
+  async function saveDuckyFile(projects: ProjectRecord[], folders: Folder[], name: string) {
+    try {
+      const where = await saveBackup(projects, folders, name);
+      get().showToast(`Saved ${where}`);
+    } catch {
+      get().showToast("Couldn’t save the Ducky file.");
+    }
+  }
+
   return {
     booted: false,
     booting: false,
@@ -395,6 +411,7 @@ export const useStudio = create<StudioState>((set, get) => {
     projects: [],
     folders: [],
     folderId: null,
+    homeTab: "projects",
     mode: "home",
     doc: null,
     selectedId: null,
@@ -556,12 +573,15 @@ export const useStudio = create<StudioState>((set, get) => {
       set((state) => ({ projects: state.projects.filter((item) => item.id !== id) }));
     },
 
-    setFolder: (id) => set({ folderId: id }),
+    setFolder: (id) => set({ folderId: id, homeTab: "projects" }),
+
+    // Leaves the open folder too, so a design made from Recent doesn't land in it unnoticed.
+    showRecent: () => set({ folderId: null, homeTab: "recent" }),
 
     createFolder: (name) => {
       const folder: Folder = { id: uid(), name: name.trim().slice(0, 40) || "New folder", createdAt: Date.now() };
       saveFolders([...get().folders, folder]);
-      set({ folderId: folder.id });
+      set({ folderId: folder.id, homeTab: "projects" });
       return folder.id;
     },
 
@@ -572,7 +592,7 @@ export const useStudio = create<StudioState>((set, get) => {
     },
 
     deleteFolder: (id) => {
-      // Designs aren't deleted with their folder; they go back to "All designs".
+      // Designs aren't deleted with their folder; they go back to the top level of Projects.
       saveFolders(get().folders.filter((folder) => folder.id !== id));
       if (get().folderId === id) set({ folderId: null });
       for (const project of get().projects.filter((item) => item.folderId === id)) {
@@ -584,7 +604,7 @@ export const useStudio = create<StudioState>((set, get) => {
       const project = get().projects.find((item) => item.id === id);
       if (!project || (project.folderId ?? null) === folderId) return;
       await saveRecord({ ...project, folderId, updatedAt: Date.now() });
-      const name = folderId ? get().folders.find((folder) => folder.id === folderId)?.name : "All designs";
+      const name = folderId ? get().folders.find((folder) => folder.id === folderId)?.name : "Projects";
       if (name) get().showToast(`Moved to “${name}”`);
     },
 
@@ -595,21 +615,30 @@ export const useStudio = create<StudioState>((set, get) => {
       await saveRecord({ ...project, title: clean, updatedAt: Date.now() });
     },
 
-    backup: async (ids) => {
-      const projects = ids ? get().projects.filter((item) => ids.includes(item.id)) : get().projects;
+    backup: async () => {
+      const { projects, folders } = get();
       if (projects.length === 0) {
         get().showToast("Nothing to back up yet.");
         return;
       }
-      const used = new Set(projects.map((item) => item.folderId).filter(Boolean));
-      const folders = get().folders.filter((folder) => used.has(folder.id));
-      const base = projects.length === 1 ? projects[0]!.title : "ducky-backup";
-      try {
-        const where = await saveBackup(projects, folders, base);
-        get().showToast(`Saved ${where}`);
-      } catch {
-        get().showToast("Couldn’t save the backup file.");
+      await saveDuckyFile(projects, folders, "ducky-backup");
+    },
+
+    exportProject: async (id) => {
+      const project = get().projects.find((item) => item.id === id);
+      if (!project) return;
+      await saveDuckyFile([project], get().folders.filter((folder) => folder.id === project.folderId), project.title);
+    },
+
+    exportFolder: async (id) => {
+      const folder = get().folders.find((item) => item.id === id);
+      if (!folder) return;
+      const projects = get().projects.filter((item) => item.folderId === id);
+      if (projects.length === 0) {
+        get().showToast("This folder is empty.");
+        return;
       }
+      await saveDuckyFile(projects, [folder], folder.name);
     },
 
     importFile: async (text) => {

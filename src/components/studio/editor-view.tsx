@@ -226,6 +226,14 @@ export function EditorView() {
     }
   }
 
+  async function exportDuckyFile() {
+    if (!doc) return;
+    setExportOpen(false);
+    // The file is made from the saved copy, so the last edits have to be in it first.
+    await useStudio.getState().flush();
+    await useStudio.getState().exportProject(doc.id);
+  }
+
   function addShape(shape: ShapeKind, rounded = false) {
     setElementsOpen(false);
     useStudio.getState().addShape(shape);
@@ -308,6 +316,8 @@ export function EditorView() {
                   <ExportItem label={`PNG · ${doc.width * 2}×${doc.height * 2}`} onClick={() => void runExport("2")} />
                   <ExportItem label="Copy image" onClick={() => void runExport("copy")} />
                   {canShare ? <ExportItem label="Share" onClick={() => void runExport("share")} /> : null}
+                  <div className="mx-3 my-1 h-px bg-line" />
+                  <ExportItem label="Ducky file (editable)" onClick={() => void exportDuckyFile()} />
                 </div>
               </>
             ) : null}

@@ -204,7 +204,7 @@ export async function writeLibraryFile(folders: Folder[]): Promise<void> {
 }
 
 /**
- * Saves a backup file. On the phone it goes to Documents/Ducky/Backups and the location is
+ * Saves designs as one `.ducky` file: a full backup, a folder or a single design. On the phone it goes to Documents/Ducky/Backups and the location is
  * returned; in a browser it downloads.
  */
 export async function saveBackup(projects: ProjectRecord[], folders: Folder[], baseName: string): Promise<string> {
