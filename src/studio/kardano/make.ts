@@ -6,10 +6,9 @@
 import { checkDesign } from "@/studio/check";
 import { FONT_FAMILIES, loadFonts } from "@/studio/fonts";
 import { loadImages, whenDecoded, getImage } from "@/studio/images";
-import type { PostPicture, PostSlide, Post } from "@/studio/kardano/post-file";
+import { postFolderId, postSlideId, type PostPicture, type PostSlide, type Post } from "@/studio/kardano/post-file";
 import { buildSlide, COMPARE_HEIGHTS, COMPARE_WIDTH, DEFAULT_THEME, THEMES, type Side, type Slide, type Theme } from "@/studio/kardano/posts";
 import type { Photo } from "@/studio/kardano/place";
-import { uid } from "@/studio/palette";
 import type { DesignDoc, Folder } from "@/studio/types";
 
 type RawPhoto = PostPicture;
@@ -142,7 +141,8 @@ export async function makeSlide(raw: RawSlide, placeholders = false): Promise<{ 
 
 /** A whole post as Ducky designs, all in one folder named after the post, in slide order. */
 export async function makePost(post: Post): Promise<{ folders: Folder[]; projects: DesignDoc[]; problems: string[] }> {
-  const folder: Folder = { id: uid(), name: post.title.slice(0, 40), createdAt: Date.now() };
+  // Fixed ids: importing the same post again updates its folder and slides instead of adding copies.
+  const folder: Folder = { id: postFolderId(post), name: post.title.slice(0, 40), createdAt: Date.now() };
   const projects: DesignDoc[] = [];
   const problems: string[] = [];
   for (const [index, slide] of post.slides.entries()) {
@@ -151,7 +151,7 @@ export async function makePost(post: Post): Promise<{ folders: Folder[]; project
     const number = String(index + 1).padStart(2, "0");
     // Newest first in the app, so later slides get an earlier time and the order stays right.
     const time = Date.now() - index * 1000;
-    projects.push({ ...made.doc, title: `${number} ${made.doc.title}`.slice(0, 80), folderId: folder.id, createdAt: time, updatedAt: time });
+    projects.push({ ...made.doc, id: postSlideId(post, index), title: `${number} ${made.doc.title}`.slice(0, 80), folderId: folder.id, createdAt: time, updatedAt: time });
   }
   return { folders: [folder], projects, problems };
 }

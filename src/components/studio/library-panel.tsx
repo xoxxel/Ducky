@@ -175,7 +175,7 @@ function ImagesTab({ onAdded }: { onAdded: () => void }) {
                   title="Not used in any design"
                   onClick={async () => {
                     if (await idbAssetDelete(asset.id)) setAssets((list) => list?.filter((item) => item.id !== asset.id) ?? null);
-                    else useStudio.getState().showToast("A design still uses this picture.");
+                    else useStudio.getState().showToast("A design or one of its earlier versions uses this picture.");
                   }}
                   className="absolute right-0 top-0 flex size-10 items-center justify-center rounded-lg text-muted hover:text-danger"
                 >

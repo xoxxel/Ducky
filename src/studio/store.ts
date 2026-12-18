@@ -11,10 +11,10 @@ import {
   writeDesignFile,
   writeLibraryFile,
 } from "@/studio/device-files";
-import { dataUrlToBytes, unpackDucky } from "@/studio/ducky-file";
+import { dataUrlToBytes, sameDesign, unpackDucky } from "@/studio/ducky-file";
 import { fetchImage } from "@/studio/fetch-image";
 import { checkPost, isPostFile } from "@/studio/kardano/post-file";
-import { idbAll, idbDelete, idbPut } from "@/studio/idb";
+import { idbAll, idbDelete, idbPut, idbVersionAdd, idbVersions, type Version, type VersionSource } from "@/studio/idb";
 import { isLight, uid } from "@/studio/palette";
 import { fontFaces, groupLayout, measure, renderThumb } from "@/studio/render";
 import { templateById } from "@/studio/templates";
@@ -77,6 +77,10 @@ type StudioState = {
   exportFolder: (id: string) => Promise<void>;
   /** Reads a `.ducky` file: JSON or a zip with assets/, with pictures as paths, links, SVG or data URLs. */
   importFile: (file: Blob) => Promise<void>;
+  /** A design's earlier copies, newest first. */
+  listVersions: (id: string) => Promise<Version[]>;
+  /** Puts an earlier copy back; the current one is kept as a version first, so this can be undone too. */
+  restoreVersion: (version: Version) => Promise<void>;
   flush: () => Promise<void>;
   undo: () => void;
   redo: () => void;
@@ -350,6 +354,15 @@ export const useStudio = create<StudioState>((set, get) => {
   /** Latest save started per design, so a slow older save can't overwrite a newer one. */
   const saves = new Map<string, number>();
 
+  /** Keeps the stored copy of a design as a version before it is replaced. */
+  async function keepVersion(id: string, source: VersionSource) {
+    const current = get().projects.find((item) => item.id === id);
+    if (current) await idbVersionAdd(current, source).catch(() => {});
+  }
+
+  /** The design opened in the editor, until its first change is saved; that change keeps the opened copy as a version. */
+  let editStart: string | null = null;
+
   async function persist(doc: DesignDoc) {
     const turn = (saves.get(doc.id) ?? 0) + 1;
     saves.set(doc.id, turn);
@@ -366,6 +379,13 @@ export const useStudio = create<StudioState>((set, get) => {
       thumb = "";
     }
     const record: ProjectRecord = { ...doc, thumb };
+    if (editStart === doc.id) {
+      const before = get().projects.find((item) => item.id === doc.id);
+      if (before && !sameDesign(before, doc)) {
+        editStart = null;
+        await keepVersion(doc.id, "edit");
+      }
+    }
     await saveRecord(record);
   }
 
@@ -541,6 +561,7 @@ export const useStudio = create<StudioState>((set, get) => {
     openProject: (id) => {
       const record = get().projects.find((item) => item.id === id);
       if (!record) return;
+      editStart = id;
       set({
         doc: cloneDoc(strip(record)),
         mode: "edit",
@@ -694,14 +715,24 @@ export const useStudio = create<StudioState>((set, get) => {
       if (folders.length !== get().folders.length) saveFolders(folders);
       const known = new Map(get().projects.map((item) => [item.id, item]));
       let added = 0;
+      let updated = 0;
       for (const record of parsed.projects) {
+        // The same id is the same design: it is updated, never copied. The copy it replaces is
+        // kept in its version history, so importing an older or wrong file can be undone.
         const current = known.get(record.id);
-        if (current && current.updatedAt >= record.updatedAt) continue;
+        if (current && sameDesign(current, record)) continue;
         const folderId = record.folderId && folders.some((folder) => folder.id === record.folderId) ? record.folderId : null;
+        if (current) {
+          await keepVersion(record.id, "import");
+          if (get().doc?.id === record.id) get().closeEditor();
+          updated += 1;
+        } else {
+          added += 1;
+        }
+        const next = { ...record, folderId, updatedAt: Math.max(record.updatedAt, (current?.updatedAt ?? 0) + 1) };
         // Files made outside the app (and exports) have no thumbnail; persist draws one.
-        if (record.thumb) await saveRecord({ ...record, folderId });
-        else await persist({ ...strip(record), folderId });
-        added += 1;
+        if (record.thumb) await saveRecord(next);
+        else await persist(strip(next));
       }
       const plural = (count: number, word = "design") => `${count} ${word}${count === 1 ? "" : "s"}`;
       if (parsed.problems.length) console.warn("Ducky import:", parsed.problems);
@@ -709,15 +740,34 @@ export const useStudio = create<StudioState>((set, get) => {
       if (unpacked.missing.length) console.warn("Ducky import: pictures not found", unpacked.missing);
       const lost = laidOut === null ? "left an empty frame" : "so those slides have no picture";
       const missing = unpacked.missing.length ? ` ${plural(unpacked.missing.length, "picture")} couldn’t be loaded, ${lost}.` : "";
+      const done = [added ? `Imported ${plural(added)}` : "", updated ? `${added ? "updated" : "Updated"} ${plural(updated)} (the previous copies are in Version history)` : ""]
+        .filter(Boolean)
+        .join(", ");
       if (parsed.refused) {
-        get().showToast(`${added ? `Imported ${plural(added)}. ` : ""}Couldn’t read ${plural(parsed.refused)}.${missing}`);
-      } else if (added) {
+        get().showToast(`${done ? `${done}. ` : ""}Couldn’t read ${plural(parsed.refused)}.${missing}`);
+      } else if (done) {
         const fixed = parsed.problems.length ? ", but some parts weren’t valid and were fixed or left out" : "";
         const look = laidOut?.length ? ` ${plural(new Set(laidOut.map((problem) => problem.split(":")[0])).size, "slide")} may need a look.` : "";
-        get().showToast(`Imported ${plural(added)}${fixed}.${missing}${look}`);
+        get().showToast(`${done}${fixed}.${missing}${look}`);
       } else {
-        get().showToast("Those designs are already here.");
+        get().showToast("Those designs are already here, unchanged.");
       }
+    },
+
+    listVersions: (id) => idbVersions(id).catch(() => []),
+
+    restoreVersion: async (version) => {
+      const current = get().projects.find((item) => item.id === version.projectId);
+      if (!current) return;
+      if (get().doc?.id === current.id) await get().flush();
+      await keepVersion(current.id, "restore");
+      if (editStart === current.id) editStart = null;
+      // The design stays where it is now; only its content goes back.
+      const { thumb: _thumb, ...content } = version.record;
+      await persist({ ...content, id: current.id, folderId: current.folderId, createdAt: current.createdAt, updatedAt: Date.now() });
+      const restored = get().projects.find((item) => item.id === current.id);
+      if (restored && get().doc?.id === current.id) set({ doc: cloneDoc(strip(restored)), past: [], future: [], selectedId: null });
+      get().showToast("Earlier version restored. The one before it is in Version history.");
     },
 
     flush: async () => {

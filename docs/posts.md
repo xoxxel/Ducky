@@ -20,6 +20,10 @@ Write one JSON object: `title` and a list of `slides`. Follow these rules:
 
 - **One post, one file.** All slides of a carousel go in one file. They arrive together in a
   folder named after `title`, so keep `title` short (40 characters at most).
+- **Same post, same `id`.** Give the post an `id` (letters, numbers and `-`, e.g.
+  `"oil-change-mistakes"`). Importing a post with that `id` again **updates** its folder and slides
+  instead of adding copies; each slide's earlier copy stays in its Version history. Without an
+  `id`, the `title` plays that part. When you revise a post, keep its `id`.
 - **Content only.** Never add positions, sizes, colors or fonts. The templates set them all.
 - **Short text, one idea per slide.** A title of 3–7 words. Then **either** a `body` of 1–2 short
   sentences **or** up to 4 `points` of a few words each, not both; add a `conclusion` only when it
@@ -36,6 +40,7 @@ Write one JSON object: `title` and a list of `slides`. Follow these rules:
 
 ```json
 {
+  "id": "battery-signs",
   "title": "۵ نشونهٔ باتری رو به موت",
   "slides": [
     { "template": "cover", "title": "۵ نشونه که باتری ماشینت داره تموم میشه", "subtitle": "قبل از اینکه وسط راه بمونی",

@@ -1,15 +1,74 @@
 {
+  "id": "battery-signs",
   "title": "۵ نشونهٔ باتری رو به موت",
   "slides": [
-    { "template": "cover", "title": "۵ نشونه که باتری ماشینت داره تموم میشه", "subtitle": "قبل از اینکه وسط راه بمونی",
-      "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/f/fb/Chevrolet_Volt_Engine_Bay_%285871298909%29.jpg/1280px-Chevrolet_Volt_Engine_Bay_%285871298909%29.jpg" },
-    { "template": "content", "number": "01", "title": "استارت سنگین و کند", "body": "اگه موتور چند ثانیه طول می‌کشه تا روشن بشه، باتری دیگه جون قبل رو نداره." },
-    { "template": "content", "number": "02", "title": "چراغ‌ها موقع استارت کم‌نور میشن", "body": "اگه چراغ‌ها یا نمایشگر موقع استارت ضعیف میشن، باتری برق کافی نداره." },
-    { "template": "content", "number": "03", "title": "چراغ باتری روی داشبورد", "heading": "اگه روشن شد", "points": ["باتری رو تست کن", "دینام رو چک کن", "سیم‌کشی رو ببین"] },
-    { "template": "compare", "title": "باتری سالم یا خراب؟", "sides": [
-      { "title": "سالم", "mark": "check", "points": ["استارت سریع", "قطب‌های تمیز"] },
-      { "title": "خراب", "mark": "cross", "points": ["رسوب سفید", "بدنهٔ باد کرده"] } ] },
-    { "template": "content", "theme": "light", "number": "05", "title": "بیشتر از ۳ سال کار کرده", "body": "عمر معمول باتری ماشین ۳ تا ۵ ساله.", "note": { "label": "لپ مطلب", "text": "قبل از زمستون تستش کن" } },
-    { "template": "end", "title": "یکی از این نشونه‌ها رو داری؟", "body": "قبل از اینکه ماشینت خاموش بمونه، باتری رو تست کن.", "cta": "ذخیره کن و بفرست" }
+    {
+      "template": "cover",
+      "title": "۵ نشونه که باتری ماشینت داره تموم میشه",
+      "subtitle": "قبل از اینکه وسط راه بمونی",
+      "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/f/fb/Chevrolet_Volt_Engine_Bay_%285871298909%29.jpg/1280px-Chevrolet_Volt_Engine_Bay_%285871298909%29.jpg"
+    },
+    {
+      "template": "content",
+      "number": "01",
+      "title": "استارت سنگین و کند",
+      "body": "اگه موتور چند ثانیه طول می‌کشه تا روشن بشه، باتری دیگه جون قبل رو نداره."
+    },
+    {
+      "template": "content",
+      "number": "02",
+      "title": "چراغ‌ها موقع استارت کم‌نور میشن",
+      "body": "اگه چراغ‌ها یا نمایشگر موقع استارت ضعیف میشن، باتری برق کافی نداره."
+    },
+    {
+      "template": "content",
+      "number": "03",
+      "title": "چراغ باتری روی داشبورد",
+      "heading": "اگه روشن شد",
+      "points": [
+        "باتری رو تست کن",
+        "دینام رو چک کن",
+        "سیم‌کشی رو ببین"
+      ]
+    },
+    {
+      "template": "compare",
+      "title": "باتری سالم یا خراب؟",
+      "sides": [
+        {
+          "title": "سالم",
+          "mark": "check",
+          "points": [
+            "استارت سریع",
+            "قطب‌های تمیز"
+          ]
+        },
+        {
+          "title": "خراب",
+          "mark": "cross",
+          "points": [
+            "رسوب سفید",
+            "بدنهٔ باد کرده"
+          ]
+        }
+      ]
+    },
+    {
+      "template": "content",
+      "theme": "light",
+      "number": "05",
+      "title": "بیشتر از ۳ سال کار کرده",
+      "body": "عمر معمول باتری ماشین ۳ تا ۵ ساله.",
+      "note": {
+        "label": "لپ مطلب",
+        "text": "قبل از زمستون تستش کن"
+      }
+    },
+    {
+      "template": "end",
+      "title": "یکی از این نشونه‌ها رو داری؟",
+      "body": "قبل از اینکه ماشینت خاموش بمونه، باتری رو تست کن.",
+      "cta": "ذخیره کن و بفرست"
+    }
   ]
 }

@@ -18,7 +18,28 @@ export type PostSlide = Omit<Slide, "image" | "sides"> & {
   image?: PostPicture;
   sides?: [Omit<NonNullable<Slide["sides"]>[number], "image"> & { image?: PostPicture }, Omit<NonNullable<Slide["sides"]>[number], "image"> & { image?: PostPicture }];
 };
-export type Post = { title: string; slides: PostSlide[] };
+/** `id` names the post: importing a post with the same id again updates it instead of adding a copy. */
+export type Post = { id: string; title: string; slides: PostSlide[] };
+
+/** A short stable key for text (FNV-1a), so a post without an id still keeps one between imports. */
+function key(text: string): string {
+  let hash = 0x811c9dc5;
+  for (const char of text) {
+    hash ^= char.codePointAt(0)!;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(36);
+}
+
+/** The post's own id when it has a usable one, otherwise one made from its title. */
+export function postId(raw: unknown, title: string): string {
+  const given = typeof raw === "string" ? raw.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) : "";
+  return `post-${given || key(title.trim())}`;
+}
+
+/** Ids of a post's folder and slides; the same post always gets the same ones. */
+export const postFolderId = (post: Pick<Post, "id">) => post.id;
+export const postSlideId = (post: Pick<Post, "id">, index: number) => `${post.id}-${String(index + 1).padStart(2, "0")}`;
 
 export const isPostFile = (raw: unknown): raw is Raw => isObject(raw) && Array.isArray(raw.slides);
 
@@ -90,7 +111,8 @@ export function checkPost(raw: unknown, fallbackTitle = "Post"): { post: Post; p
   if (slides.length === 0) throw new Error("The post has no slides.");
   if (slides.length > MAX_SLIDES) throw new Error(`A post can have ${MAX_SLIDES} slides at most.`);
   const problems: string[] = [];
-  const post: Post = { title: text(raw.title, 60) ?? fallbackTitle, slides: [] };
+  const title = text(raw.title, 60) ?? fallbackTitle;
+  const post: Post = { id: postId(raw.id, title), title, slides: [] };
   for (const [index, slide] of slides.entries()) {
     const where = `Slide ${index + 1}`;
     cut = [];

@@ -16,6 +16,7 @@ import {
   LayoutGrid,
   MoreHorizontal,
   Plus,
+  RotateCcw,
   Trash2,
   X,
 } from "lucide-react";
@@ -26,6 +27,7 @@ import { FORMATS, formatById } from "@/studio/formats";
 import { TEMPLATES, type Template } from "@/studio/templates";
 import { useStudio } from "@/studio/store";
 import type { Folder, ProjectRecord } from "@/studio/types";
+import { VERSIONS_KEPT, type Version, type VersionSource } from "@/studio/idb";
 
 const RECENT_LIMIT = 24;
 
@@ -44,7 +46,7 @@ export function HomeView() {
   const visible = showingRecent
     ? projects.slice(0, RECENT_LIMIT)
     : currentFolder
-      ? projects.filter((project) => project.folderId === currentFolder.id)
+      ? inSlideOrder(projects.filter((project) => project.folderId === currentFolder.id))
       : projects.filter((project) => !folders.some((folder) => folder.id === project.folderId));
   const heading = showingRecent ? "Recent" : currentFolder ? currentFolder.name : "Projects";
   const native = isNativeApp();
@@ -639,7 +641,7 @@ function ProjectActions({ projectId, onClose, onNewFolder }: { projectId: string
   const project = useStudio((state) => state.projects.find((item) => item.id === projectId));
   const folders = useStudio((state) => state.folders);
   const [title, setTitle] = useState(project?.title ?? "");
-  const [view, setView] = useState<"main" | "move" | "delete">("main");
+  const [view, setView] = useState<"main" | "move" | "delete" | "history">("main");
   if (!project) return null;
   const store = useStudio.getState;
 
@@ -648,7 +650,7 @@ function ProjectActions({ projectId, onClose, onNewFolder }: { projectId: string
   }
 
   return (
-    <Sheet title={view === "move" ? "Move to folder" : view === "delete" ? "Delete design?" : "Design"} onClose={() => {
+    <Sheet title={view === "move" ? "Move to folder" : view === "delete" ? "Delete design?" : view === "history" ? "Version history" : "Design"} onClose={() => {
       saveTitle();
       onClose();
     }}>
@@ -695,6 +697,7 @@ function ProjectActions({ projectId, onClose, onNewFolder }: { projectId: string
             void store().exportProject(project.id);
             onClose();
           }} />
+          <SheetItem icon={<RotateCcw className="size-4" />} label="Version history" onClick={() => setView("history")} />
           <div className="mx-3 my-1 h-px bg-line" />
           <SheetItem icon={<Trash2 className="size-4" />} label="Delete" danger onClick={() => setView("delete")} />
         </div>
@@ -728,6 +731,7 @@ function ProjectActions({ projectId, onClose, onNewFolder }: { projectId: string
           }} />
         </div>
       ) : null}
+      {view === "history" ? <VersionList projectId={project.id} onBack={() => setView("main")} onRestored={onClose} /> : null}
       {view === "delete" ? (
         <div className="flex flex-col gap-3 px-2 pb-3">
           <p className="text-sm leading-relaxed text-muted">“{project.title}” will be removed from this phone, including its file copy. Export a Ducky file first if you might need it.</p>
@@ -741,6 +745,60 @@ function ProjectActions({ projectId, onClose, onNewFolder }: { projectId: string
         </div>
       ) : null}
     </Sheet>
+  );
+}
+
+const SOURCE_LABEL: Record<VersionSource, string> = {
+  import: "Before an import",
+  edit: "Before editing",
+  restore: "Before a restore",
+  agent: "Before an AI edit",
+};
+
+/** Earlier copies of one design; putting one back keeps the current copy as a version too. */
+function VersionList({ projectId, onBack, onRestored }: { projectId: string; onBack: () => void; onRestored: () => void }) {
+  const [versions, setVersions] = useState<Version[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    void useStudio.getState().listVersions(projectId).then((list) => {
+      if (live) setVersions(list);
+    });
+    return () => {
+      live = false;
+    };
+  }, [projectId]);
+  return (
+    <div className="flex flex-col gap-1 pb-2">
+      <p className="px-3 pb-2 text-xs leading-relaxed text-muted">
+        A copy is kept before an import replaces this design, before each editing session and before a restore. The last {VERSIONS_KEPT} are kept.
+      </p>
+      {versions === null ? <p className="px-3 py-4 text-sm text-faint">Loading…</p> : null}
+      {versions?.length === 0 ? <p className="px-3 py-4 text-sm text-faint">No earlier versions yet.</p> : null}
+      {versions?.map((version) => (
+        <div key={version.id} className="flex items-center gap-3 rounded-xl px-3 py-2 hover:bg-elevated">
+          <span className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-md bg-stage ring-1 ring-inset ring-line">
+            {version.record.thumb ? <img src={version.record.thumb} alt="" className="max-h-[86%] max-w-[86%]" /> : <FileImage className="size-4 text-faint" aria-hidden="true" />}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm text-fg">{SOURCE_LABEL[version.source] ?? "Earlier copy"}</span>
+            <span className="block truncate text-[11px] text-faint">
+              {relativeTime(version.createdAt)} · {version.record.title}
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              void useStudio.getState().restoreVersion(version);
+              onRestored();
+            }}
+            className="h-9 shrink-0 rounded-lg px-3 text-xs font-semibold text-fg ring-1 ring-inset ring-line hover:bg-surface"
+          >
+            Restore
+          </button>
+        </div>
+      ))}
+      <SheetItem icon={<ChevronLeft className="size-4" />} label="Back" onClick={onBack} />
+    </div>
   );
 }
 
@@ -815,6 +873,12 @@ function FolderDialog({ folderId, onClose }: { folderId: string | null; onClose:
 
 function designCount(count: number): string {
   return `${count} design${count === 1 ? "" : "s"}`;
+}
+
+/** Slides named "01 …", "02 …" stay in that order, even after one of them is edited; other folders stay newest first. */
+function inSlideOrder(list: ProjectRecord[]): ProjectRecord[] {
+  if (list.length < 2 || !list.every((project) => /^\d+\s/.test(project.title))) return list;
+  return [...list].sort((a, b) => a.title.localeCompare(b.title, "en", { numeric: true }));
 }
 
 function relativeTime(timestamp: number): string {

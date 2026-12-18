@@ -3,9 +3,9 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { contentBounds, coversCanvas, isEmptySlot, placeInside, tuckBehind, type BoxOf } from "./board.ts";
 import { checkDesign } from "./check.ts";
-import { assetPath, assetPathsOf, packDesigns, parseLoose, unpackDucky, withAssetPaths, withPictures } from "./ducky-file.ts";
+import { assetPath, assetPathsOf, packDesigns, parseLoose, sameDesign, unpackDucky, withAssetPaths, withPictures } from "./ducky-file.ts";
 import { readZip, writeZip } from "./zip.ts";
-import { checkPost, isPostFile } from "./kardano/post-file.ts";
+import { checkPost, isPostFile, postFolderId, postSlideId } from "./kardano/post-file.ts";
 import { clampPan, fitBounds, type View } from "./geometry.ts";
 import { iconDataUrl, imageSources, paintedSource } from "./images.ts";
 import { placePhoto } from "./kardano/place.ts";
@@ -323,4 +323,24 @@ test("files copied from a chat are read: fences, words around the JSON, UTF-16",
   assert.equal(parseLoose("no json here"), undefined);
   const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(json, "utf16le")]);
   assert.deepEqual((await unpackDucky(new Uint8Array(utf16)))!.raw, JSON.parse(json));
+});
+
+/* ---------- ids and versions ---------- */
+
+test("a post keeps the same ids every time it is imported", () => {
+  const one = checkPost({ title: "Oil", slides: [{ template: "cover", title: "A" }] }).post;
+  const two = checkPost({ title: "Oil", slides: [{ template: "cover", title: "Changed text" }] }).post;
+  assert.equal(one.id, two.id);
+  assert.notEqual(one.id, checkPost({ title: "Other", slides: [{ template: "cover", title: "A" }] }).post.id);
+  assert.equal(checkPost({ id: "My Post 1!", title: "Oil", slides: [{ template: "cover", title: "A" }] }).post.id, "post-my-post-1");
+  assert.equal(postFolderId(one), one.id);
+  assert.equal(postSlideId(one, 0), `${one.id}-01`);
+  assert.equal(postSlideId(one, 11), `${one.id}-12`);
+});
+
+test("copies of a design are the same when only times, thumbnail, folder or layer ids differ", () => {
+  const a = ok(design({ layers: [{ id: "a", type: "text", text: "Hi" }] }));
+  const b = { ...ok(design({ layers: [{ id: "b", type: "text", text: "Hi" }] })), updatedAt: 99, createdAt: 5, folderId: "f", thumb: "x" };
+  assert.ok(sameDesign(a, b));
+  assert.equal(sameDesign(a, ok(design({ layers: [{ id: "a", type: "text", text: "Hello" }] }))), false);
 });

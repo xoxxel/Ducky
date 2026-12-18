@@ -10,8 +10,10 @@ with the same rules the app uses.
 > ([posts.md](posts.md)): you give only the text and pictures, and Ducky lays every slide out with
 > its templates, in one folder. Write a `.ducky` file by hand only for a design no template fits.
 
-To open a file: **Import** on Ducky's home screen. Designs that are already there are only replaced
-by a newer copy (same `id`, later `updatedAt`).
+To open a file: **Import** on Ducky's home screen. A design with the same `id` as one already there
+**updates** it instead of adding a copy; the copy it replaces is kept in the design's **Version
+history** (its menu on the home screen), so a wrong file can be undone. To change a design you made
+before, keep its `id`; give a new design a new one.
 
 ## Two kinds of file
 

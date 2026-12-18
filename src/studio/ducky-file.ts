@@ -8,7 +8,7 @@
  */
 import { isPostFile, postPictures } from "./kardano/post-file.ts";
 import { isZip, readZip, writeZip } from "./zip.ts";
-import type { Folder, ProjectRecord } from "./types.ts";
+import type { DesignDoc, Folder, ProjectRecord } from "./types.ts";
 
 export const DESIGN_FILE = "ducky.json";
 export const ASSET_FOLDER = "assets/";
@@ -399,4 +399,14 @@ export async function unpackDucky(input: Uint8Array, readers: PictureReaders = {
     }
   });
   return { raw, missing, downloaded };
+}
+
+/**
+ * Whether two copies of a design look the same, ignoring when they were saved, their thumbnail and
+ * layer ids (a post laid out again gets new ones).
+ */
+export function sameDesign(a: DesignDoc, b: DesignDoc): boolean {
+  const content = ({ thumb: _thumb, createdAt: _created, updatedAt: _updated, folderId: _folder, id: _id, ...rest }: DesignDoc & { thumb?: string }) =>
+    JSON.stringify(rest, (name, value: unknown) => (name === "id" ? undefined : value));
+  return content(a) === content(b);
 }
