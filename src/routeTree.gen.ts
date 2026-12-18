@@ -10,11 +10,17 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ApiFetchImageRouteImport } from './routes/api/fetch-image'
 import { Route as ApiAiImageRouteImport } from './routes/api/ai/image'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiFetchImageRoute = ApiFetchImageRouteImport.update({
+  id: '/api/fetch-image',
+  path: '/api/fetch-image',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiAiImageRoute = ApiAiImageRouteImport.update({
@@ -25,27 +31,31 @@ const ApiAiImageRoute = ApiAiImageRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/api/fetch-image': typeof ApiFetchImageRoute
   '/api/ai/image': typeof ApiAiImageRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/api/fetch-image': typeof ApiFetchImageRoute
   '/api/ai/image': typeof ApiAiImageRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/api/fetch-image': typeof ApiFetchImageRoute
   '/api/ai/image': typeof ApiAiImageRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/api/ai/image'
+  fullPaths: '/' | '/api/fetch-image' | '/api/ai/image'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/api/ai/image'
-  id: '__root__' | '/' | '/api/ai/image'
+  to: '/' | '/api/fetch-image' | '/api/ai/image'
+  id: '__root__' | '/' | '/api/fetch-image' | '/api/ai/image'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ApiFetchImageRoute: typeof ApiFetchImageRoute
   ApiAiImageRoute: typeof ApiAiImageRoute
 }
 
@@ -56,6 +66,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/fetch-image': {
+      id: '/api/fetch-image'
+      path: '/api/fetch-image'
+      fullPath: '/api/fetch-image'
+      preLoaderRoute: typeof ApiFetchImageRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/ai/image': {
@@ -70,6 +87,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ApiFetchImageRoute: ApiFetchImageRoute,
   ApiAiImageRoute: ApiAiImageRoute,
 }
 export const routeTree = rootRouteImport

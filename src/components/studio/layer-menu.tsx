@@ -202,7 +202,7 @@ export function LayerMenu({
             title="Save to library"
             initial={layer.name}
             submitLabel="Save component"
-            hint="Saved components can be added to any design from Library → My components."
+            hint="Saved components can be added to any design from Library → Saved."
             onBack={() => setView("main")}
             onSubmit={(name) => run(() => void useLibrary.getState().saveLayer(layer.id, name))}
           />

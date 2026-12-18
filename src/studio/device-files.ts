@@ -1,12 +1,14 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { checkDesign } from "@/studio/check";
+import { ASSET_FOLDER, bytesToDataUrl, dataUrlToBytes, mimeOfPath, packDesigns, unpackDucky, withAssetPaths } from "@/studio/ducky-file";
 import { slug } from "@/studio/names";
 import type { Folder, ProjectRecord } from "@/studio/types";
 
 /**
  * Files on the phone. On the Android app every design is mirrored as a `.ducky` file in
- * Documents/Ducky/Designs, and folders in Documents/Ducky/library.json, so designs survive the
- * app's storage being cleared. Backups go to Documents/Ducky/Backups. In a browser these are
+ * Documents/Ducky/Designs, its pictures in Documents/Ducky/Assets (each once, named by content), and
+ * folders in Documents/Ducky/library.json, so designs survive the app's storage being cleared.
+ * Backups and exports go to Documents/Ducky/Backups. In a browser these are
  * no-ops except backup, which downloads a file instead.
  *
  * Needs the native Filesystem plugin in the Android build:
@@ -17,8 +19,10 @@ import type { Folder, ProjectRecord } from "@/studio/types";
 type Directory = "DOCUMENTS";
 type FileEntry = { name: string; type: "file" | "directory" };
 type FilesystemPlugin = {
-  writeFile(options: { path: string; data: string; directory: Directory; encoding: "utf8"; recursive?: boolean }): Promise<{ uri: string }>;
-  readFile(options: { path: string; directory: Directory; encoding: "utf8" }): Promise<{ data: string | Blob }>;
+  /** Without `encoding`, `data` is base64 and the file is written as bytes. */
+  writeFile(options: { path: string; data: string; directory: Directory; encoding?: "utf8"; recursive?: boolean }): Promise<{ uri: string }>;
+  /** Without `encoding`, the bytes come back as base64. */
+  readFile(options: { path: string; directory: Directory; encoding?: "utf8" }): Promise<{ data: string | Blob }>;
   readdir(options: { path: string; directory: Directory }): Promise<{ files: Array<FileEntry | string> }>;
   deleteFile(options: { path: string; directory: Directory }): Promise<void>;
   requestPermissions(): Promise<{ publicStorage: string }>;
@@ -29,6 +33,7 @@ const DIR: Directory = "DOCUMENTS";
 const ROOT = "Ducky";
 const DESIGNS = `${ROOT}/Designs`;
 const BACKUPS = `${ROOT}/Backups`;
+const ASSETS = `${ROOT}/Assets`;
 const LIBRARY = `${ROOT}/library.json`;
 
 export const DEVICE_FOLDER_LABEL = "Documents/Ducky";
@@ -118,12 +123,15 @@ export type ParsedFile = {
 
 /** Accepts a backup, a single-design file, or a bare design JSON. Returns null if it isn't ours. */
 export function parseDuckyFile(text: string): ParsedFile | null {
-  let raw: unknown;
   try {
-    raw = JSON.parse(text);
+    return parseDucky(JSON.parse(text));
   } catch {
     return null;
   }
+}
+
+/** Like parseDuckyFile, for a file already parsed (and its pictures read, see unpackDucky). */
+export function parseDucky(raw: unknown): ParsedFile | null {
   if (!raw || typeof raw !== "object") return null;
   const value = raw as Partial<DuckyFile> & Partial<ProjectRecord>;
   const projects = Array.isArray(value.projects) ? value.projects : value.layers && value.id ? [value as ProjectRecord] : [];
@@ -151,9 +159,11 @@ export async function readDeviceLibrary(): Promise<{ projects: ProjectRecord[]; 
   if (!deviceFilesAvailable()) return { projects: [], folders: [] };
   await ensurePermission();
   const projects: ProjectRecord[] = [];
+  const readFile = (path: string) => (path.startsWith(ASSET_FOLDER) ? readAsset(path.slice(ASSET_FOLDER.length)) : Promise.resolve(null));
   for (const name of await listDesignFiles()) {
     const text = await readText(`${DESIGNS}/${name}`);
-    const parsed = text ? parseDuckyFile(text) : null;
+    const unpacked = text ? await unpackDucky(new TextEncoder().encode(text), { readFile }).catch(() => null) : null;
+    const parsed = unpacked ? parseDucky(unpacked.raw) : null;
     for (const project of parsed?.projects ?? []) {
       knownFiles.set(project.id, name);
       projects.push(project);
@@ -164,14 +174,47 @@ export async function readDeviceLibrary(): Promise<{ projects: ProjectRecord[]; 
   return { projects, folders };
 }
 
+async function readAsset(name: string): Promise<string | null> {
+  const mime = mimeOfPath(name);
+  if (!mime || name.includes("/")) return null;
+  try {
+    const { data } = await Filesystem.readFile({ path: `${ASSETS}/${name}`, directory: DIR });
+    const base64 = typeof data === "string" ? data : bytesToDataUrl(new Uint8Array(await data.arrayBuffer()), mime).split(",")[1]!;
+    return `data:${mime};base64,${base64}`;
+  } catch {
+    return null;
+  }
+}
+
+/** Names of the pictures already in Documents/Ducky/Assets; read once. */
+let assetFiles: Promise<Set<string>> | null = null;
+function storedAssets(): Promise<Set<string>> {
+  assetFiles ??= Filesystem.readdir({ path: ASSETS, directory: DIR }).then(
+    ({ files }) => new Set(files.map(entryName)),
+    () => new Set<string>(),
+  );
+  return assetFiles;
+}
+
 export async function writeDesignFile(record: ProjectRecord, folders: Folder[]): Promise<void> {
   if (!deviceFilesAvailable()) return;
   await ensurePermission();
   const name = designFileName(record);
   const previous = knownFiles.get(record.id);
+  const { design, assets } = await withAssetPaths(record);
+  const stored = await storedAssets();
+  for (const [path, src] of assets) {
+    const file = path.slice(ASSET_FOLDER.length);
+    if (stored.has(file)) continue;
+    const bytes = dataUrlToBytes(src);
+    if (!bytes) continue;
+    const base64 = bytesToDataUrl(bytes.bytes, bytes.mime).split(",")[1]!;
+    await Filesystem.writeFile({ path: `${ASSETS}/${file}`, data: base64, directory: DIR, recursive: true });
+    stored.add(file);
+  }
   await Filesystem.writeFile({
     path: `${DESIGNS}/${name}`,
-    data: JSON.stringify(wrap([record], folders.filter((folder) => folder.id === record.folderId))),
+    data: JSON.stringify(wrap([design], folders.filter((folder) => folder.id === record.folderId))),
     directory: DIR,
     encoding: "utf8",
     recursive: true,
@@ -204,19 +247,19 @@ export async function writeLibraryFile(folders: Folder[]): Promise<void> {
 }
 
 /**
- * Saves designs as one `.ducky` file: a full backup, a folder or a single design. On the phone it goes to Documents/Ducky/Backups and the location is
- * returned; in a browser it downloads.
+ * Saves designs as one `.ducky` file: a full backup, a folder or a single design. On the phone
+ * it goes to Documents/Ducky/Backups and the location is returned; in a browser it downloads.
  */
 export async function saveBackup(projects: ProjectRecord[], folders: Folder[], baseName: string): Promise<string> {
   const stamp = new Date().toISOString().slice(0, 16).replace("T", "_").replace(":", "-");
   const name = `${slug(baseName)}-${stamp}.ducky`;
-  const data = JSON.stringify(wrap(projects, folders));
+  const { data, zipped } = await packDesigns(projects, folders);
   if (deviceFilesAvailable()) {
     await ensurePermission();
-    await Filesystem.writeFile({ path: `${BACKUPS}/${name}`, data, directory: DIR, encoding: "utf8", recursive: true });
+    await Filesystem.writeFile({ path: `${BACKUPS}/${name}`, data: bytesToDataUrl(data, "application/octet-stream").split(",")[1]!, directory: DIR, recursive: true });
     return `${DEVICE_FOLDER_LABEL}/Backups/${name}`;
   }
-  const url = URL.createObjectURL(new Blob([data], { type: "application/json" }));
+  const url = URL.createObjectURL(new Blob([data as BlobPart], { type: zipped ? "application/zip" : "application/json" }));
   const link = document.createElement("a");
   link.href = url;
   link.download = name;

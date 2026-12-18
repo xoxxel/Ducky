@@ -1,0 +1,15 @@
+# Ducky
+
+> Ducky is a free design studio for social posts, stories and covers, on the web and Android. Design with attitude. AI models can make designs for it as `.ducky` files, which people import on the home screen and keep editing.
+
+A `.ducky` file is JSON (or a zip with `ducky.json` and pictures in `assets/`). Pictures can be paths inside the zip, https links (downloaded on import), SVG markup, or data URLs. Positions are layer centers in pixels; rotation is in radians.
+
+## Docs
+
+- [The .ducky format](https://github.com/xoxxel/Ducky/blob/main/docs/ducky-format.md): every field, fonts, sizes, pictures and design tips
+- [JSON Schema](https://ducky-olive.vercel.app/ducky.schema.json): the exact shape of a file
+- [Examples](https://github.com/xoxxel/Ducky/tree/main/docs/examples): minimal, links and SVG, zip package
+
+## Optional
+
+- [Source code](https://github.com/xoxxel/Ducky)

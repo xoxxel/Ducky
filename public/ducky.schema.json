@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ducky-olive.vercel.app/ducky.schema.json",
+  "title": "Ducky file",
+  "description": "A .ducky file, or the ducky.json inside a .ducky zip package. See https://github.com/xoxxel/Ducky/blob/main/docs/ducky-format.md",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": ["projects"],
+      "properties": {
+        "app": { "const": "ducky" },
+        "version": { "const": 1 },
+        "exportedAt": { "type": "number" },
+        "folders": { "type": "array", "items": { "$ref": "#/$defs/folder" } },
+        "projects": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/design" } }
+      }
+    },
+    { "$ref": "#/$defs/design" }
+  ],
+  "$defs": {
+    "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+    "picture": {
+      "type": "string",
+      "description": "A path inside the package (assets/photo.jpg), an https link, SVG markup (<svg …>…</svg>) or a data:image/… URL."
+    },
+    "folder": {
+      "type": "object",
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "number" }
+      }
+    },
+    "design": {
+      "type": "object",
+      "required": ["width", "height", "layers"],
+      "properties": {
+        "version": { "const": 1 },
+        "id": { "type": "string", "description": "Unique. Without it every import makes a new copy." },
+        "title": { "type": "string", "maxLength": 80 },
+        "width": { "type": "number", "minimum": 16, "maximum": 8192 },
+        "height": { "type": "number", "minimum": 16, "maximum": 8192 },
+        "formatId": { "type": "string", "examples": ["ig-square", "ig-portrait", "ig-story", "ig-landscape", "li-square", "li-link", "x-post", "pin", "yt-thumb", "fb-cover", "custom"] },
+        "folderId": { "type": ["string", "null"] },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" },
+        "background": {
+          "type": "object",
+          "properties": {
+            "kind": { "enum": ["solid", "blend"] },
+            "color": { "$ref": "#/$defs/color" },
+            "color2": { "$ref": "#/$defs/color" },
+            "angle": { "type": "number", "description": "Degrees. 0 puts color at the top, 180 at the bottom." },
+            "image": { "oneOf": [{ "$ref": "#/$defs/picture" }, { "type": "null" }] },
+            "dim": { "type": "number", "minimum": 0, "maximum": 1 }
+          }
+        },
+        "layers": { "type": "array", "items": { "$ref": "#/$defs/layer" } }
+      }
+    },
+    "base": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "x": { "type": "number", "description": "Center, in pixels from the left edge." },
+        "y": { "type": "number", "description": "Center, in pixels from the top edge." },
+        "rotation": { "type": "number", "description": "Radians." },
+        "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
+        "shadow": { "type": "boolean" },
+        "hidden": { "type": "boolean" },
+        "locked": { "type": "boolean" }
+      }
+    },
+    "text": {
+      "allOf": [{ "$ref": "#/$defs/base" }],
+      "type": "object",
+      "required": ["type", "text"],
+      "properties": {
+        "type": { "const": "text" },
+        "text": { "type": "string" },
+        "font": { "enum": ["IRANSans", "Yekan Bakh", "Lahzeh", "Morabba", "Abar Low", "Abar Mid", "Abar High", "Satoshi", "Oddval"] },
+        "weight": { "type": "number", "minimum": 1, "maximum": 1000 },
+        "size": { "type": "number", "minimum": 1 },
+        "lineHeight": { "type": "number" },
+        "letterSpacing": { "type": "number" },
+        "align": { "enum": ["left", "center", "right"] },
+        "color": { "$ref": "#/$defs/color" },
+        "fixedWidth": { "type": "boolean", "description": "Wrap lines at maxWidth." },
+        "maxWidth": { "type": "number" },
+        "bg": { "oneOf": [{ "$ref": "#/$defs/color" }, { "type": "null" }] },
+        "padX": { "type": "number" },
+        "padY": { "type": "number" },
+        "radius": { "type": "number" },
+        "strokeWidth": { "type": "number" },
+        "stroke": { "$ref": "#/$defs/color" },
+        "dir": { "enum": ["rtl", "ltr"] }
+      }
+    },
+    "image": {
+      "allOf": [{ "$ref": "#/$defs/base" }],
+      "type": "object",
+      "required": ["type", "src"],
+      "properties": {
+        "type": { "const": "image" },
+        "src": { "$ref": "#/$defs/picture" },
+        "width": { "type": "number", "minimum": 1 },
+        "height": { "type": "number", "minimum": 1, "description": "Makes the layer a frame: the picture fills it and is cropped." },
+        "radius": { "type": "number" },
+        "svgColors": { "enum": ["original", "single"] },
+        "tint": { "$ref": "#/$defs/color" }
+      }
+    },
+    "shape": {
+      "allOf": [{ "$ref": "#/$defs/base" }],
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": { "const": "shape" },
+        "shape": { "enum": ["rect", "ellipse", "line"] },
+        "width": { "type": "number", "minimum": 1 },
+        "height": { "type": "number", "minimum": 1 },
+        "radius": { "type": "number" },
+        "fill": { "oneOf": [{ "$ref": "#/$defs/color" }, { "type": "null" }] },
+        "strokeWidth": { "type": "number" },
+        "stroke": { "$ref": "#/$defs/color" }
+      }
+    },
+    "group": {
+      "allOf": [{ "$ref": "#/$defs/base" }],
+      "type": "object",
+      "required": ["type", "children"],
+      "properties": {
+        "type": { "const": "group" },
+        "direction": { "enum": ["column", "row"] },
+        "align": { "enum": ["start", "center", "end"] },
+        "gap": { "type": "number" },
+        "padding": { "type": "number" },
+        "fill": { "oneOf": [{ "$ref": "#/$defs/color" }, { "type": "null" }] },
+        "radius": { "type": "number" },
+        "children": { "type": "array", "items": { "oneOf": [{ "$ref": "#/$defs/text" }, { "$ref": "#/$defs/image" }, { "$ref": "#/$defs/shape" }] } }
+      }
+    },
+    "layer": {
+      "oneOf": [{ "$ref": "#/$defs/text" }, { "$ref": "#/$defs/image" }, { "$ref": "#/$defs/shape" }, { "$ref": "#/$defs/group" }]
+    }
+  }
+}

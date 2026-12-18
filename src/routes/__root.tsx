@@ -13,7 +13,7 @@ export const Route = createRootRoute({
       { title: APP_NAME },
       {
         name: "description",
-        content: "Ducky is a playful design studio for creating, customizing, and exporting social graphics.",
+        content: "Ducky: design with attitude. A playful studio for creating, customizing and exporting social graphics.",
       },
       { name: "theme-color", content: "#0e0f12" },
     ],

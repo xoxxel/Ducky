@@ -1,17 +1,20 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, Pencil, Plus, Search, Trash2, Upload, X } from "lucide-react";
+import { Check, ImagePlus, Pencil, Plus, Search, Trash2, Upload, X } from "lucide-react";
 import { Segmented } from "@/components/studio/controls";
+import { idbAssetDelete, idbAssetsAll, type Asset } from "@/studio/idb";
+import { imageSources, readImageFile } from "@/studio/images";
 import { loadIcons, previewLayer, readSvgFile, searchIcons, useLibrary, type Icon } from "@/studio/library";
 import { PRESETS, PRESET_UNIT, buildPreset, type PresetLang } from "@/studio/presets";
 import { findLayer, useStudio } from "@/studio/store";
 import type { LibraryItem } from "@/studio/types";
 
-export type LibraryTab = "icons" | "blocks" | "mine";
+export type LibraryTab = "icons" | "blocks" | "images" | "mine";
 
 const TABS: { value: LibraryTab; label: string }[] = [
   { value: "icons", label: "Icons" },
   { value: "blocks", label: "Blocks" },
-  { value: "mine", label: "My components" },
+  { value: "images", label: "Images" },
+  { value: "mine", label: "Saved" },
 ];
 
 /** On phones the canvas is hidden behind the panel, so it closes after adding. */
@@ -66,9 +69,125 @@ export function LibraryPanel({ tab, onTab, onClose }: { tab: LibraryTab; onTab: 
         <div className="flex min-h-0 flex-1 flex-col border-t border-line">
           {tab === "icons" ? <IconsTab onAdded={added} /> : null}
           {tab === "blocks" ? <BlocksTab onAdded={added} /> : null}
+          {tab === "images" ? <ImagesTab onAdded={added} /> : null}
           {tab === "mine" ? <MineTab onAdded={added} /> : null}
         </div>
       </section>
+    </>
+  );
+}
+
+/* ---------- Images: the Assets store ---------- */
+
+function ImagesTab({ onAdded }: { onAdded: () => void }) {
+  const [assets, setAssets] = useState<Asset[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const projects = useStudio((state) => state.projects);
+  const doc = useStudio((state) => state.doc);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  async function reload() {
+    try {
+      // Pictures of the open design reach the store when it's saved.
+      await useStudio.getState().flush();
+      setAssets(await idbAssetsAll());
+    } catch {
+      setFailed(true);
+    }
+  }
+
+  useEffect(() => {
+    void reload();
+  }, []);
+
+  const used = useMemo(() => {
+    const sources = new Set<string>();
+    for (const design of doc ? [...projects, doc] : projects) for (const src of imageSources(design)) sources.add(src);
+    return sources;
+  }, [projects, doc]);
+
+  async function upload(files: File[]) {
+    if (files.length === 0) return;
+    setBusy(true);
+    let added = 0;
+    for (const file of files) {
+      try {
+        useStudio.getState().addImage(await readImageFile(file));
+        added += 1;
+      } catch {
+        useStudio.getState().showToast(`Couldn’t read ${file.name}.`);
+      }
+    }
+    setBusy(false);
+    if (added) {
+      await reload();
+      onAdded();
+    }
+  }
+
+  return (
+    <>
+      <div className="shrink-0 p-3">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => fileRef.current?.click()}
+          className="flex min-h-11 w-full items-center justify-center gap-2 rounded-md px-2 text-sm text-fg ring-1 ring-inset ring-line hover:bg-elevated disabled:opacity-40"
+        >
+          <ImagePlus className="size-4" aria-hidden="true" />
+          {busy ? "Adding…" : "Upload images"}
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          multiple
+          accept="image/*"
+          className="hidden"
+          onChange={(event) => {
+            void upload(Array.from(event.target.files ?? []));
+            event.target.value = "";
+          }}
+        />
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-4">
+        {failed ? <Empty>Couldn’t open the images on this device.</Empty> : null}
+        {!assets && !failed ? <Empty>Loading images…</Empty> : null}
+        {assets && assets.length === 0 ? <Empty>Pictures you use in designs are kept here, so you can add them again.</Empty> : null}
+        <ul className="grid grid-cols-3 gap-2">
+          {(assets ?? []).map((asset) => (
+            <li key={asset.id} className="relative">
+              <button
+                type="button"
+                aria-label="Add this picture"
+                onClick={() => {
+                  useStudio.getState().addImage(asset.src);
+                  onAdded();
+                }}
+                className="flex aspect-square w-full items-center justify-center overflow-hidden rounded-lg bg-stage ring-1 ring-inset ring-line hover:ring-line-strong"
+              >
+                <img src={asset.src} alt="" loading="lazy" className="max-h-[88%] max-w-[88%] object-contain" />
+              </button>
+              {used.has(asset.src) ? null : (
+                <button
+                  type="button"
+                  aria-label="Remove this picture"
+                  title="Not used in any design"
+                  onClick={async () => {
+                    if (await idbAssetDelete(asset.id)) setAssets((list) => list?.filter((item) => item.id !== asset.id) ?? null);
+                    else useStudio.getState().showToast("A design still uses this picture.");
+                  }}
+                  className="absolute right-0 top-0 flex size-10 items-center justify-center rounded-lg text-muted hover:text-danger"
+                >
+                  <span className="flex size-7 items-center justify-center rounded-full bg-surface/90 shadow-ring">
+                    <Trash2 className="size-3.5" aria-hidden="true" />
+                  </span>
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
     </>
   );
 }

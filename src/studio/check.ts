@@ -27,7 +27,6 @@ export function checkDesign(raw: unknown): { doc: DesignDoc | null; problems: st
 
   if (!isObject(raw)) return refuse("The design is not an object.");
   if (typeof raw.version === "number" && raw.version > 1) return refuse("The design was made with a newer version of Ducky.");
-  if (typeof raw.id !== "string" || !raw.id) return refuse("The design has no id.");
   if (!isSide(raw.width) || !isSide(raw.height)) return refuse(`Width and height must be between ${MIN_SIDE} and ${MAX_SIDE}.`);
   if (!Array.isArray(raw.layers)) return refuse("The design has no list of layers.");
   const { width, height } = raw as { width: number; height: number };
@@ -76,7 +75,7 @@ export function checkDesign(raw: unknown): { doc: DesignDoc | null; problems: st
       return null;
     }
     if (type === "image" && !isPicture(value.src)) {
-      problems.push(`${where}: the picture must be embedded in the file.`);
+      problems.push(`${where}: the picture couldn’t be read.`);
       return null;
     }
     let id = typeof value.id === "string" && value.id ? value.id : uid();
@@ -163,12 +162,13 @@ export function checkDesign(raw: unknown): { doc: DesignDoc | null; problems: st
     .filter((value): value is Layer => !!value);
 
   const bg = isObject(raw.background) ? raw.background : {};
-  if (bg.image && !isPicture(bg.image)) problems.push("Background: the picture must be embedded in the file.");
+  if (bg.image && !isPicture(bg.image)) problems.push("Background: the picture couldn’t be read.");
   const now = Date.now();
   const doc: DesignDoc = {
     ...raw,
     version: 1,
-    id: raw.id,
+    // Files written by hand or by an AI model may leave the id out.
+    id: typeof raw.id === "string" && raw.id ? raw.id : uid(),
     title: str(raw, "title", "Untitled", "Design"),
     width,
     height,

@@ -1,0 +1,62 @@
+{
+  "app": "ducky",
+  "version": 1,
+  "projects": [
+    {
+      "version": 1,
+      "id": "example-minimal",
+      "title": "Minimal – quote card",
+      "width": 1080,
+      "height": 1080,
+      "formatId": "ig-square",
+      "background": {
+        "kind": "blend",
+        "color": "#5b3cf5",
+        "color2": "#ff5fa2",
+        "angle": 160
+      },
+      "layers": [
+        {
+          "type": "shape",
+          "name": "Card",
+          "shape": "rect",
+          "x": 540,
+          "y": 540,
+          "width": 880,
+          "height": 620,
+          "radius": 48,
+          "fill": "#ffffff",
+          "shadow": true
+        },
+        {
+          "type": "text",
+          "name": "Quote",
+          "text": "Good design is\nhonest design.",
+          "font": "Satoshi",
+          "weight": 800,
+          "size": 84,
+          "lineHeight": 1.1,
+          "color": "#17171c",
+          "x": 540,
+          "y": 500
+        },
+        {
+          "type": "text",
+          "name": "Pill",
+          "text": "DESIGN WITH ATTITUDE",
+          "font": "Satoshi",
+          "weight": 700,
+          "size": 30,
+          "letterSpacing": 3,
+          "color": "#ffffff",
+          "bg": "#5b3cf5",
+          "padX": 26,
+          "padY": 14,
+          "radius": 40,
+          "x": 540,
+          "y": 700
+        }
+      ]
+    }
+  ]
+}

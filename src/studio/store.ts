@@ -1,16 +1,18 @@
 import { create } from "zustand";
 import { isEmptySlot, placeInside } from "@/studio/board";
 import { formatById } from "@/studio/formats";
-import { iconDataUrl, isSvgSource, loadImages } from "@/studio/images";
+import { iconDataUrl, isSvgSource, loadImages, readImageFile } from "@/studio/images";
 import { clampWeight, loadFonts, onFontLoaded } from "@/studio/fonts";
 import {
   deleteDesignFile,
-  parseDuckyFile,
+  parseDucky,
   readDeviceLibrary,
   saveBackup,
   writeDesignFile,
   writeLibraryFile,
 } from "@/studio/device-files";
+import { dataUrlToBytes, unpackDucky } from "@/studio/ducky-file";
+import { fetchImage } from "@/studio/fetch-image";
 import { idbAll, idbDelete, idbPut } from "@/studio/idb";
 import { isLight, uid } from "@/studio/palette";
 import { fontFaces, groupLayout, measure, renderThumb } from "@/studio/render";
@@ -72,7 +74,8 @@ type StudioState = {
   backup: () => Promise<void>;
   exportProject: (id: string) => Promise<void>;
   exportFolder: (id: string) => Promise<void>;
-  importFile: (text: string) => Promise<void>;
+  /** Reads a `.ducky` file: JSON or a zip with assets/, with pictures as paths, links, SVG or data URLs. */
+  importFile: (file: Blob) => Promise<void>;
   flush: () => Promise<void>;
   undo: () => void;
   redo: () => void;
@@ -301,6 +304,20 @@ function mergeProjects(fromDb: ProjectRecord[], memory: ProjectRecord[]): Projec
     if (!previous || project.updatedAt >= previous.updatedAt) map.set(project.id, project);
   }
   return [...map.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+/** Pictures from files and links larger than uploads are scaled down; others, SVG and GIF stay as they are. */
+async function shrinkPicture(src: string): Promise<string> {
+  if (/^data:image\/(svg|gif)/i.test(src)) return src;
+  const image = new Image();
+  image.src = src;
+  const fits = await image.decode().then(
+    () => Math.max(image.naturalWidth, image.naturalHeight) <= 1800,
+    () => true,
+  );
+  const parsed = fits ? null : dataUrlToBytes(src);
+  if (!parsed) return src;
+  return readImageFile(new File([parsed.bytes as BlobPart], "picture", { type: parsed.mime })).catch(() => src);
 }
 
 const FOLDERS_KEY = "ducky.folders";
@@ -641,9 +658,18 @@ export const useStudio = create<StudioState>((set, get) => {
       await saveDuckyFile(projects, [folder], folder.name);
     },
 
-    importFile: async (text) => {
-      const parsed = parseDuckyFile(text);
-      if (!parsed) {
+    importFile: async (file) => {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (bytes.length > 50_000) get().showToast("Reading the file…");
+      let unpacked: Awaited<ReturnType<typeof unpackDucky>>;
+      try {
+        unpacked = await unpackDucky(bytes, { fetchImage, prepare: shrinkPicture });
+      } catch (error) {
+        get().showToast(error instanceof Error ? error.message : "That isn’t a Ducky file.");
+        return;
+      }
+      const parsed = unpacked ? parseDucky(unpacked.raw) : null;
+      if (!unpacked || !parsed) {
         get().showToast("That isn’t a Ducky file.");
         return;
       }
@@ -655,15 +681,19 @@ export const useStudio = create<StudioState>((set, get) => {
         const current = known.get(record.id);
         if (current && current.updatedAt >= record.updatedAt) continue;
         const folderId = record.folderId && folders.some((folder) => folder.id === record.folderId) ? record.folderId : null;
-        await saveRecord({ ...record, folderId });
+        // Files made outside the app (and exports) have no thumbnail; persist draws one.
+        if (record.thumb) await saveRecord({ ...record, folderId });
+        else await persist({ ...strip(record), folderId });
         added += 1;
       }
-      const plural = (count: number) => `${count} design${count === 1 ? "" : "s"}`;
+      const plural = (count: number, word = "design") => `${count} ${word}${count === 1 ? "" : "s"}`;
       if (parsed.problems.length) console.warn("Ducky import:", parsed.problems);
+      if (unpacked.missing.length) console.warn("Ducky import: pictures not found", unpacked.missing);
+      const missing = unpacked.missing.length ? ` ${plural(unpacked.missing.length, "picture")} couldn’t be loaded and left an empty frame.` : "";
       if (parsed.refused) {
-        get().showToast(`${added ? `Imported ${plural(added)}. ` : ""}Couldn’t read ${plural(parsed.refused)}.`);
+        get().showToast(`${added ? `Imported ${plural(added)}. ` : ""}Couldn’t read ${plural(parsed.refused)}.${missing}`);
       } else if (added) {
-        get().showToast(`Imported ${plural(added)}${parsed.problems.length ? ", but some parts weren’t valid and were fixed or left out" : ""}`);
+        get().showToast(`Imported ${plural(added)}${parsed.problems.length ? ", but some parts weren’t valid and were fixed or left out" : ""}.${missing}`);
       } else {
         get().showToast("Those designs are already here.");
       }

@@ -52,7 +52,7 @@ export function HomeView() {
   async function onImport(list: FileList | null) {
     for (const file of Array.from(list ?? [])) {
       try {
-        await useStudio.getState().importFile(await file.text());
+        await useStudio.getState().importFile(file);
       } catch {
         useStudio.getState().showToast(`Couldn’t read ${file.name}.`);
       }
@@ -66,7 +66,7 @@ export function HomeView() {
           <img src="/ducky-icon.png" alt="" className="size-10" />
           <span>
             <span className="block text-sm font-semibold tracking-tight">Ducky</span>
-            <span className="mt-0.5 block text-xs text-faint">Design workspace</span>
+            <span className="mt-0.5 block text-xs text-faint">Design with attitude</span>
           </span>
         </a>
 
@@ -131,7 +131,7 @@ export function HomeView() {
           <section aria-labelledby="welcome-title" className="relative mt-3 flex min-h-48 items-center rounded-3xl bg-duck text-bg sm:mt-6 sm:min-h-64 lg:min-h-72">
             <div className="relative z-10 w-1/2 py-5 pl-5 sm:w-3/5 sm:py-8 sm:pl-10 lg:pl-12">
               <h1 id="welcome-title" className="text-2xl font-bold leading-tight tracking-tight sm:text-5xl lg:text-6xl">What will you make today?</h1>
-              <p className="mt-3 hidden text-base font-medium sm:block">Posts, stories and covers, ready to share.</p>
+              <p className="mt-3 hidden text-lg font-semibold sm:block">Design with attitude.</p>
               <button
                 type="button"
                 onClick={() => setCreating(true)}
@@ -278,7 +278,7 @@ export function HomeView() {
         ref={importRef}
         type="file"
         multiple
-        accept={native ? undefined : ".ducky,.json,application/json"}
+        accept={native ? undefined : ".ducky,.json,.zip,application/json,application/zip"}
         className="hidden"
         onChange={(event) => {
           void onImport(event.target.files);

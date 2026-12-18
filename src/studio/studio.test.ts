@@ -3,11 +3,13 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { contentBounds, coversCanvas, isEmptySlot, placeInside, tuckBehind, type BoxOf } from "./board.ts";
 import { checkDesign } from "./check.ts";
+import { assetPath, assetPathsOf, packDesigns, unpackDucky, withAssetPaths, withPictures } from "./ducky-file.ts";
+import { readZip, writeZip } from "./zip.ts";
 import { clampPan, fitBounds, type View } from "./geometry.ts";
 import { iconDataUrl, imageSources, paintedSource } from "./images.ts";
 import { placePhoto } from "./kardano/place.ts";
 import { exportFileName } from "./names.ts";
-import type { DesignDoc, ImageLayer, ShapeLayer } from "./types.ts";
+import type { DesignDoc, ImageLayer, ProjectRecord, ShapeLayer } from "./types.ts";
 
 const PHOTO = "data:image/jpeg;base64,AAAA";
 const icon = { id: "i", type: "image", src: iconDataUrl("<path d='M0 0h9'/>"), width: 100, svgColors: "single", tint: "#ff8a3d" };
@@ -38,7 +40,7 @@ test("export names keep Persian titles", () => {
 });
 
 test("a design that can't be drawn is refused", () => {
-  for (const raw of [null, design({ width: -5 }), design({ height: "1080" }), design({ width: 1e6 }), design({ layers: {} }), design({ id: "" }), design({ version: 2 })]) {
+  for (const raw of [null, design({ width: -5 }), design({ height: "1080" }), design({ width: 1e6 }), design({ layers: {} }), design({ version: 2 })]) {
     const result = checkDesign(raw);
     assert.equal(result.doc, null);
     assert.equal(result.problems.length, 1);
@@ -179,4 +181,99 @@ test("the view can show and reach everything", () => {
   const close = { zoom: 0.3, panX: -1166 * 0.3, panY: 0 };
   assert.ok(same(clampPan(close, doc, phone, bounds), close));
   assert.ok(!same(clampPan(close, doc, phone), close));
+});
+
+/* ---------- .ducky files: zip packages, assets, links and SVG markup ---------- */
+
+const PNG = `data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]).toString("base64")}`;
+const STAR = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M0 0h9v9z" fill="#f00"/></svg>';
+const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
+const record = (patch: object = {}) => ({ ...design(), thumb: "data:image/png;base64,AA", folderId: null, createdAt: 1, updatedAt: 2, ...patch }) as unknown as ProjectRecord;
+const layersOf = (unpacked: Awaited<ReturnType<typeof unpackDucky>>) => ((unpacked!.raw as { projects: { layers: Record<string, unknown>[] }[] }).projects[0]!.layers);
+
+test("a design with pictures is exported as a zip that stores each picture once", async () => {
+  const project = record({ background: { image: PNG }, layers: [{ id: "a", type: "image", src: PNG, width: 10 }, { id: "b", type: "group", children: [{ id: "c", type: "image", src: PNG, width: 5 }] }] });
+  const { data, zipped } = await packDesigns([project], []);
+  assert.ok(zipped);
+  const files = await readZip(data);
+  assert.deepEqual([...files.keys()].filter((name) => name.startsWith("assets/")).length, 1);
+  const json = JSON.parse(new TextDecoder().decode(files.get("ducky.json")));
+  assert.equal(json.projects[0].thumb, undefined);
+  assert.match(json.projects[0].layers[0].src, /^assets\/[\da-f]+\.png$/);
+  const back = await unpackDucky(data);
+  assert.deepEqual(back!.missing, []);
+  const restored = (back!.raw as { projects: ProjectRecord[] }).projects[0]!;
+  assert.equal(restored.background.image, PNG);
+  assert.equal((restored.layers[1] as unknown as { children: ImageLayer[] }).children[0]!.src, PNG);
+});
+
+test("a design without pictures stays readable JSON", async () => {
+  const { data, zipped } = await packDesigns([record({ layers: [{ id: "t", type: "text", text: "Hi" }] })], []);
+  assert.equal(zipped, false);
+  assert.equal(JSON.parse(new TextDecoder().decode(data)).projects[0].layers[0].text, "Hi");
+});
+
+test("stored designs keep asset paths and get their pictures back", async () => {
+  const doc = design({ layers: [{ id: "a", type: "image", src: PNG, width: 10 }] });
+  const { design: stored, assets } = await withAssetPaths(doc);
+  const path = [...assets.keys()][0]!;
+  assert.equal((stored as { layers: ImageLayer[] }).layers[0]!.src, path);
+  assert.deepEqual(assetPathsOf(stored), [path]);
+  assert.deepEqual(withPictures(stored, assets), doc);
+  assert.equal(await assetPath(PNG), path);
+});
+
+test("zips made by other tools: deflated, another JSON name, paths written loosely", async () => {
+  const { deflateRawSync } = await import("node:zlib");
+  const json = encode({ width: 100, height: 100, layers: [{ type: "image", src: "./Assets/Photo.PNG", width: 50 }] });
+  const zip = writeZip([{ name: "design.json", data: deflateRawSync(json) }, { name: "assets/photo.png", data: Buffer.from(PNG.split(",")[1]!, "base64") }]);
+  // Mark the first entry as deflated (method 8) in its local and central headers.
+  const view = new DataView(zip.buffer);
+  view.setUint16(8, 8, true);
+  for (let at = 0; at < zip.length - 4; at += 1) if (view.getUint32(at, true) === 0x02014b50) {
+    view.setUint16(at + 10, 8, true);
+    break;
+  }
+  const unpacked = await unpackDucky(zip);
+  assert.deepEqual(unpacked!.missing, []);
+  assert.equal(((unpacked!.raw as { layers: ImageLayer[] }).layers[0]!).src, PNG);
+});
+
+test("SVG markup becomes a picture that keeps its colors", async () => {
+  const unpacked = await unpackDucky(encode({ projects: [design({ layers: [{ type: "image", src: STAR, width: 40 }, { type: "image", src: iconDataUrl("<path/>"), width: 40 }] })] }));
+  const [markup, embedded] = layersOf(unpacked);
+  assert.match(String(markup!.src), /^data:image\/svg\+xml/);
+  assert.equal(markup!.svgColors, "original");
+  assert.equal(embedded!.svgColors, undefined);
+});
+
+test("links are downloaded; a picture that can't be read leaves a frame of the same size", async () => {
+  const asked: string[] = [];
+  const fetchImage = async (url: string) => {
+    asked.push(url);
+    if (url.endsWith("bad.jpg")) throw new Error("404");
+    return PNG;
+  };
+  const raw = { projects: [design({ background: { image: "https://x.test/bad.jpg" }, layers: [
+    { type: "image", src: "https://x.test/ok.png", width: 40 },
+    { type: "image", src: "https://x.test/ok.png", width: 40 },
+    { type: "image", src: "assets/none.png", width: 300, height: 200, radius: 12, x: 5 },
+  ] })] };
+  const unpacked = await unpackDucky(encode(raw), { fetchImage });
+  assert.deepEqual(asked.sort(), ["https://x.test/bad.jpg", "https://x.test/ok.png"]);
+  assert.equal(unpacked!.downloaded, 1);
+  assert.deepEqual(unpacked!.missing.sort(), ["assets/none.png", "https://x.test/bad.jpg"]);
+  const layers = layersOf(unpacked);
+  assert.equal(layers[0]!.src, PNG);
+  assert.equal(layers[2]!.type, "shape");
+  assert.equal(layers[2]!.width, 300);
+  assert.equal(layers[2]!.height, 200);
+  assert.equal(layers[2]!.x, 5);
+  const doc = ok((unpacked!.raw as { projects: unknown[] }).projects[0]);
+  assert.equal(doc.background.image, null);
+});
+
+test("a design without an id gets one", () => {
+  const { doc } = checkDesign({ width: 100, height: 100, layers: [] });
+  assert.ok(doc && doc.id.length > 0);
 });
