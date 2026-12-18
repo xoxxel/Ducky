@@ -8,7 +8,7 @@ import { FONT_FAMILIES, loadFonts } from "@/studio/fonts";
 import { loadImages, whenDecoded, getImage } from "@/studio/images";
 import { postFolderId, postSlideId, type PostPicture, type PostSlide, type Post } from "@/studio/kardano/post-file";
 import { buildSlide, COMPARE_HEIGHTS, COMPARE_WIDTH, DEFAULT_THEME, THEMES, type Side, type Slide, type Theme } from "@/studio/kardano/posts";
-import type { Photo } from "@/studio/kardano/place";
+import type { Box, Photo } from "@/studio/kardano/place";
 import type { DesignDoc, Folder } from "@/studio/types";
 
 type RawPhoto = PostPicture;
@@ -126,7 +126,7 @@ const ready = () =>
   ));
 
 /** One slide as a design, and anything that needs a person's attention (e.g. text that didn't fit). */
-export async function makeSlide(raw: RawSlide, placeholders = false): Promise<{ doc: DesignDoc; problems: string[] }> {
+export async function makeSlide(raw: RawSlide, placeholders = false): Promise<{ doc: DesignDoc; problems: string[]; zone?: Box }> {
   await ready();
   const withPhotos = raw.template === "compare" && (placeholders || raw.sides?.some((side) => side.image));
   let built = await build(raw, placeholders, withPhotos ? COMPARE_HEIGHTS[0] : 0);
@@ -134,9 +134,15 @@ export async function makeSlide(raw: RawSlide, placeholders = false): Promise<{ 
     if (built.problems.length === 0) break;
     built = await build(raw, placeholders, height);
   }
-  const { doc, problems } = built;
+  const { doc, problems, zone } = built;
   const checked = checkDesign(JSON.parse(JSON.stringify(doc)));
-  return { doc, problems: [...problems, ...checked.problems] };
+  return { doc, problems: [...problems, ...checked.problems], zone };
+}
+
+/** The space a slide keeps for its picture, laid out as it will be once it has one. Null on a comparison. */
+export async function pictureArea(raw: RawSlide): Promise<Box | null> {
+  const { zone } = await makeSlide({ ...raw, image: undefined }, true);
+  return zone ?? null;
 }
 
 /** A whole post as Ducky designs, all in one folder named after the post, in slide order. */

@@ -11,13 +11,23 @@ export const MAX_PICTURES = 4;
 /** Model turns in one request, so a confused model can't loop for long. */
 export const MAX_STEPS = 8;
 
+/** What is behind a generated picture's subject. */
+export const PICTURE_BACKGROUNDS = ["slide", "scene", "none"] as const;
+export type PictureBackground = (typeof PICTURE_BACKGROUNDS)[number];
+
 const pictureSchema = {
   type: "object",
   description:
-    'A picture for the slide. Either "url": a direct link to a real .jpg/.png/.webp file you are sure exists, or "generate": an English description of a photo to make. Leave the picture out when neither fits.',
+    'A picture for the slide. The template decides where it goes and how big it is: below the text, never behind it. Either "url": a direct link to a real .jpg/.png/.webp file you are sure exists, or "generate": what to show. Leave the picture out when neither fits.',
   properties: {
     url: { type: "string" },
-    generate: { type: "string", description: "English, one or two sentences: the subject, the setting and the light. No text in the picture." },
+    generate: { type: "string", description: "English, one or two sentences: only the subject and how it looks. Not its size or place, and no text in the picture." },
+    background: {
+      type: "string",
+      enum: [...PICTURE_BACKGROUNDS],
+      description:
+        'What is behind the subject, from the user\'s words. "slide": one object or idea on a plain backdrop in the slide\'s own color, so it blends into the slide (the usual choice for parts, products and ideas). "scene": a real place around it (a workshop, a road, a kitchen…), when the user describes a setting. "none": only the subject, cut out, with nothing behind it.',
+    },
   },
 } as const;
 
@@ -109,7 +119,7 @@ export const ARGUMENTS = {
           .object({
             template: z.string(),
             title: z.string(),
-            image: z.object({ url: z.string().optional(), generate: z.string().max(400).optional() }).optional(),
+            image: z.object({ url: z.string().optional(), generate: z.string().max(400).optional(), background: z.enum(PICTURE_BACKGROUNDS).optional() }).optional(),
           })
           .passthrough(),
       )
@@ -137,4 +147,5 @@ How to change things:
 - Make the smallest change that does what was asked. Don't touch slides, texts or titles the user didn't mention.
 - To fix wording, a typo or a title, use edit_text and rename_design. Use write_post only to make a new post, rewrite a whole post, or change the number of slides.
 - Posts: one idea per slide. A title of 3-7 words, then either a body of 1-2 short sentences or up to 4 short points, not both. Usually: a "cover", "content" slides numbered "01", "02"…, and an "end" slide with a "cta". Write in the language of the project, or of the user when the project is empty.
-- Pictures cost money. Add "image" only when the user asked for pictures in so many words; otherwise leave it out of every slide. Use "url" only for a link you are sure exists, otherwise "generate" with an English description, at most ${MAX_PICTURES} per request.`;
+- Pictures cost money. Add "image" only when the user asked for pictures in so many words; otherwise leave it out of every slide. Use "url" only for a link you are sure exists, otherwise "generate" with an English description, at most ${MAX_PICTURES} per request.
+- The template keeps a fixed space for the picture below the text, and Ducky makes the picture exactly that size, so describe only the subject. Choose "background" from what the user said: a setting they describe is "scene", "no background" or "cut out" is "none", and anything else is "slide".`;

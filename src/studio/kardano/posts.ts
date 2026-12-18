@@ -199,7 +199,8 @@ function scene(slide: Slide, colors: Colors, zone: Box, height: number): Scene {
   return { layers, background: photo.top, subject: placed.subject };
 }
 
-export type Built = { doc: DesignDoc; problems: string[] };
+/** `zone` is where the slide's picture goes, the full width of the canvas; none on a comparison. */
+export type Built = { doc: DesignDoc; problems: string[]; zone?: Box };
 type Laid = { layers: Layer[]; bottom: number };
 
 /** Without a picture, text is larger and sits lower, so the slide doesn't look half empty. */
@@ -442,5 +443,5 @@ export function buildSlide(input: Slide, options: { placeholders?: boolean; comp
     createdAt: now,
     updatedAt: now,
   };
-  return { doc, problems };
+  return { doc, problems, ...(slide.template !== "compare" && { zone: { x: 0, y: zone.y, w: W, h: zone.h } }) };
 }

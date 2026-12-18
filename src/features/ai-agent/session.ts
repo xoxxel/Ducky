@@ -5,14 +5,14 @@
  * version before its first change, and the last run can be undone as a whole.
  */
 import { create } from "zustand";
-import { readPasscode, requestPicture, savePasscode } from "@/features/ai-image/client";
+import { cropPicture, readPasscode, requestPicture, savePasscode } from "@/features/ai-image/client";
 import type { Tone, Use } from "@/features/ai-image/context";
 import { fetchImage } from "@/studio/fetch-image";
-import { checkPost, postSlideId } from "@/studio/kardano/post-file";
+import { checkPost, postSlideId, type PostPicture } from "@/studio/kardano/post-file";
 import { DEFAULT_THEME, THEMES, type Theme } from "@/studio/kardano/posts";
 import { shrinkPicture, useStudio } from "@/studio/store";
 import type { DesignDoc, Layer, ProjectRecord, TextLayer } from "@/studio/types";
-import { ARGUMENTS, MAX_PICTURES, MAX_STEPS, type ToolName } from "./tools.ts";
+import { ARGUMENTS, MAX_PICTURES, MAX_STEPS, type PictureBackground, type ToolName } from "./tools.ts";
 
 const API = `${import.meta.env?.VITE_DUCKY_API_URL ?? ""}/api/ai/agent`;
 
@@ -166,20 +166,21 @@ async function keep(run: Run, design: ProjectRecord) {
 
 const toneOf = (theme: Theme): Tone => (theme === "orange" ? "color" : theme);
 
-async function blobToDataUrl(blob: Blob): Promise<string> {
-  return await new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error("The picture couldn’t be read."));
-    reader.readAsDataURL(blob);
-  });
-}
+/** The whole picture is its subject: placed in the template's space, it fills it and goes no higher. */
+const WHOLE: PostPicture["subject"] = [0, 0, 1, 1];
 
-async function slidePicture(run: Run, slide: { template: string; theme?: string; image?: { url?: string; generate?: string } }, number: number, notes: string[]): Promise<string | null> {
-  const { url, generate } = slide.image ?? {};
+/** A setting around the subject, for "scene"; the other backgrounds use the image service's own styles. */
+const SCENE_LOOK =
+  'A realistic, natural photograph of "{subject}" in its real surroundings, as a professional photographer would take it: true proportions, real materials and natural light. The setting fills the whole frame, edge to edge; its colors sit well next to {primary}. {space}';
+
+type SlideInput = Record<string, unknown> & { template: string; theme?: string; image?: { url?: string; generate?: string; background?: PictureBackground } };
+
+/** `laid` is the slide as checkPost will pass it on, so its space for the picture is measured right. */
+async function slidePicture(run: Run, slide: SlideInput, laid: Record<string, unknown>, number: number, notes: string[]): Promise<PostPicture | null> {
+  const { url, generate, background = "slide" } = slide.image ?? {};
   if (url) {
     try {
-      return await shrinkPicture(await fetchImage(url));
+      return { src: await shrinkPicture(await fetchImage(url)), subject: WHOLE };
     } catch {
       notes.push(`Slide ${number}: the picture link couldn’t be downloaded, so the slide has no picture.`);
     }
@@ -189,19 +190,28 @@ async function slidePicture(run: Run, slide: { template: string; theme?: string;
     notes.push(`Slide ${number}: no picture was made; at most ${MAX_PICTURES} are made per request.`);
     return null;
   }
+  const { pictureArea } = await import("@/studio/kardano/make");
+  const area = await pictureArea({ ...laid, image: undefined } as never);
+  if (!area || area.h < 120) {
+    notes.push(`Slide ${number}: its template has no room for a picture, so none was made.`);
+    return null;
+  }
   run.pictures += 1;
   const template = slide.template as keyof typeof DEFAULT_THEME;
   const theme = (slide.theme && slide.theme in THEMES ? slide.theme : (DEFAULT_THEME[template] ?? "orange")) as Theme;
   const colors = THEMES[theme];
+  // Exactly the space the template keeps, so the picture neither grows behind the text nor leaves a gap.
+  const wanted = { width: Math.round(area.w), height: Math.round(area.h) };
+  const cutout = background === "none";
   try {
     const blob = await requestPicture(
       {
         skill: "auto",
-        cutout: false,
+        ...(background === "scene" && { look: SCENE_LOOK }),
+        cutout,
         subject: generate.trim().slice(0, 500),
         context: {
-          width: 1080,
-          height: template === "reel" ? 1920 : 1080,
+          ...wanted,
           use: (template as Use) ?? "generic",
           tone: toneOf(theme),
           mainColor: colors.base,
@@ -212,7 +222,8 @@ async function slidePicture(run: Run, slide: { template: string; theme?: string;
       run.passcode,
       run.signal,
     );
-    return await shrinkPicture(await blobToDataUrl(blob));
+    const { src } = await cropPicture(blob, wanted, cutout ? null : colors.base);
+    return { src: await shrinkPicture(src), subject: WHOLE };
   } catch (error) {
     if (run.signal.aborted) throw error;
     notes.push(`Slide ${number}: the picture couldn’t be made (${error instanceof Error ? error.message : "error"}).`);
@@ -236,10 +247,12 @@ async function writePost(run: Run, slides: Record<string, unknown>[]): Promise<s
   const studio = useStudio.getState();
   const folderId = run.scope.id;
   const notes: string[] = [];
-  const raw = slides.map((slide) => ({ ...slide })) as (Record<string, unknown> & { template: string; theme?: string; image?: { url?: string; generate?: string } })[];
+  const raw = slides.map((slide) => ({ ...slide })) as SlideInput[];
+  const preview = checkPost({ title: scopeName(run.scope), slides: raw.map(({ image: _image, ...rest }) => rest) }, scopeName(run.scope)).post.slides;
   for (const [index, slide] of raw.entries()) {
-    const src = await slidePicture(run, slide, index + 1, notes);
-    if (src) slide.image = { src } as never;
+    const laid = preview.length === raw.length ? (preview[index] as unknown as Record<string, unknown>) : slide;
+    const picture = await slidePicture(run, slide, laid, index + 1, notes);
+    if (picture) slide.image = picture as never;
     else delete slide.image;
     if (Array.isArray(slide.sides)) for (const side of slide.sides as Record<string, unknown>[]) delete side.image;
   }
@@ -301,6 +314,8 @@ function check(scope: Scope, call: ToolCall): Checked {
 
 const generated = (slides: { image?: { url?: string; generate?: string } }[]) => slides.filter((slide) => slide.image?.generate?.trim()).length;
 
+const PICTURE_LABEL: Record<PictureBackground, string> = { slide: "Picture on the slide’s color", scene: "Picture in a setting", none: "Cut-out picture" };
+
 /** The plan in words, for the user to approve. */
 function describePlan(scope: Scope, calls: Checked[]): Pending {
   const items: PlanItem[] = [];
@@ -322,13 +337,13 @@ function describePlan(scope: Scope, calls: Checked[]): Pending {
         break;
       }
       case "write_post": {
-        const slides = args.slides as { title: string; image?: { url?: string; generate?: string } }[];
+        const slides = args.slides as { title: string; image?: { url?: string; generate?: string; background?: PictureBackground } }[];
         const { ids, existing, gone } = postIds(scope, slides.length);
         const replaced = ids.filter((id) => existing.some((item) => item.id === id)).length;
         const parts = [replaced ? `replaces ${replaced} slide${replaced === 1 ? "" : "s"}` : "", ids.length > replaced ? `adds ${ids.length - replaced}` : "", gone.length ? `removes ${gone.length}` : ""].filter(Boolean);
         items.push({
           text: `Lay out the project again as ${slides.length} slides${parts.length ? ` (${parts.join(", ")})` : ""}`,
-          detail: slides.map((slide, index) => `${index + 1}. ${clip(slide.title, 60)}`).join("\n"),
+          detail: slides.map((slide, index) => `${index + 1}. ${clip(slide.title, 60)}${slide.image?.generate?.trim() ? `\n    ${PICTURE_LABEL[slide.image.background ?? "slide"]}: ${clip(slide.image.generate.trim(), 70)}` : ""}`).join("\n"),
         });
         pictures += generated(slides);
         break;

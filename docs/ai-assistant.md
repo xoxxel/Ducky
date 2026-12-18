@@ -13,6 +13,19 @@ What it can do, as tools (`tools.ts`):
 | `edit_text` | Replaces the text of one text layer, e.g. a typo or a reworded line |
 | `write_post` | Lays the whole project out again as a carousel, from content only, with the post templates ([posts.md](posts.md)). Slide N replaces slide N; slides past the new end are removed. Pictures come from a link or are made by the image service, at most 4 per request |
 
+## Pictures
+
+Each template keeps a fixed space for its picture, below the text. The assistant only says what the
+picture shows and what is behind it; Ducky lays the slide out first, measures that space and has the
+picture made at exactly that size, so it never grows behind the title. The background follows the
+user's words:
+
+| `background` | Picture |
+|---|---|
+| `slide` (usual) | One object or idea on a plain backdrop in the slide's own color, so it blends in |
+| `scene` | A real place around the subject, when the user describes a setting |
+| `none` | Only the subject, cut out |
+
 ## Asking before changing
 
 - A question, or a request to review or judge the project, gets an answer in words only; the model
