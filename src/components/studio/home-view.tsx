@@ -29,7 +29,6 @@ import { TEMPLATES, type Template } from "@/studio/templates";
 import { useStudio } from "@/studio/store";
 import type { Folder, ProjectRecord } from "@/studio/types";
 import { VERSIONS_KEPT, type Version, type VersionSource } from "@/studio/idb";
-import { AgentPanel } from "@/features/ai-agent/panel";
 import { openAgent } from "@/features/ai-agent/session";
 
 const RECENT_LIMIT = 24;
@@ -81,7 +80,7 @@ export function HomeView() {
   }
 
   return (
-    <div className="min-h-dvh bg-bg text-fg lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
+    <div className="min-h-dvh bg-bg pb-[var(--agent-space,0px)] text-fg lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
       <aside className="sticky top-0 z-20 hidden h-dvh flex-col border-r border-line bg-surface/40 px-4 py-5 lg:flex">
         <a href="#workspace" className="flex items-center gap-3 rounded-md px-2 py-1.5" aria-label="Ducky workspace home">
           <img src="/ducky-icon.png" alt="" className="size-10" />
@@ -317,7 +316,6 @@ export function HomeView() {
       />
       {creating ? <CreateSheet onClose={() => setCreating(false)} /> : null}
       {actionsFor ? <ProjectActions projectId={actionsFor} onClose={() => setActionsFor(null)} onNewFolder={() => setFolderEdit({ id: null })} /> : null}
-      <AgentPanel />
       {folderEdit ? <FolderDialog folderId={folderEdit.id} onClose={() => setFolderEdit(null)} /> : null}
     </div>
   );

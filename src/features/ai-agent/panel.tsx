@@ -1,8 +1,8 @@
 /** The assistant's conversation about one project or one design. */
-import { ArrowUp, Check, CircleHelp, ImageOff, RotateCcw, Sparkles, Square, X } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, CircleHelp, History, ImageOff, Plus, RotateCcw, Sparkles, Square, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Elapsed } from "@/features/ai-image/elapsed";
-import { answerPlan, closeAgent, replyToPlan, scopeName, sendToAgent, stopAgent, undoAgent, useAgent, type Activity, type Pending } from "./session";
+import { answerPlan, chatsAbout, closeAgent, deleteChat, newChat, openChat, replyToPlan, scopeName, sendToAgent, stopAgent, undoAgent, useAgent, type Activity, type Pending, type Scope } from "./session";
 import "@/features/ai-image/stage.css";
 import "./agent.css";
 import { useStudio } from "@/studio/store";
@@ -13,11 +13,30 @@ const IDEAS = {
 };
 
 export function AgentPanel() {
-  const { scope, lines, busy, needsPasscode, configured, undo, pending, activity } = useAgent();
+  const { scope, lines, busy, needsPasscode, configured, undo, pending, activity, chatId } = useAgent();
   useStudio((state) => state.projects);
   const [text, setText] = useState("");
   const [passcode, setPasscode] = useState("");
+  /** On phones the sheet can sit low, so the project stays in view above it. */
+  const [tall, setTall] = useState(true);
+  const [history, setHistory] = useState(false);
   const list = useRef<HTMLDivElement>(null);
+  const scopeKey = scope ? `${scope.kind}:${scope.id}` : "";
+  useEffect(() => {
+    setHistory(false);
+    setTall(true);
+  }, [scopeKey]);
+  // While the sheet sits low on a phone, the page makes room above it: the canvas fits there and the grid can scroll there.
+  useEffect(() => {
+    const root = document.documentElement;
+    const apply = () => root.style.setProperty("--agent-space", scopeKey && !tall && window.innerWidth < 640 ? "46svh" : "0px");
+    apply();
+    window.addEventListener("resize", apply);
+    return () => {
+      window.removeEventListener("resize", apply);
+      root.style.removeProperty("--agent-space");
+    };
+  }, [scopeKey, tall]);
 
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight, behavior: "smooth" });
@@ -39,13 +58,26 @@ export function AgentPanel() {
     else void sendToAgent(words, needsPasscode ? passcode : undefined);
     setText("");
     setPasscode("");
+    // Lowered while it works, so the changes can be watched on the project.
+    if (window.innerWidth < 640) setTall(false);
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center sm:items-stretch sm:justify-end" role="dialog" aria-modal="true" aria-labelledby="agent-title">
-      <button type="button" aria-label="Close" className="absolute inset-0 cursor-default bg-black/45" onClick={closeAgent} />
-      <section className="relative flex h-[86svh] w-full flex-col rounded-t-3xl bg-surface shadow-pop sm:h-full sm:max-w-md sm:rounded-none sm:border-l sm:border-line">
-        <header className="flex shrink-0 items-center gap-2 border-b border-line py-2 pl-4 pr-2">
+    <section
+      data-agent
+      role="dialog"
+      aria-labelledby="agent-title"
+      className={`agent-sheet fixed inset-x-0 bottom-0 z-40 flex flex-col rounded-t-3xl border-t border-line bg-surface shadow-pop transition-[height] duration-300 ease-out sm:inset-y-0 sm:left-auto sm:right-0 sm:h-full sm:w-full sm:max-w-md sm:rounded-none sm:border-l sm:border-t-0 ${tall ? "h-[86svh]" : "h-[46svh]"}`}
+    >
+        <button
+          type="button"
+          onClick={() => setTall((value) => !value)}
+          aria-label={tall ? "Lower the assistant to see the project" : "Raise the assistant"}
+          className="flex h-5 shrink-0 items-center justify-center sm:hidden"
+        >
+          <span className="h-1 w-10 rounded-full bg-line-strong" aria-hidden="true" />
+        </button>
+        <header className="flex shrink-0 items-center gap-1 border-b border-line py-1 pl-4 pr-1 sm:py-2">
           <Sparkles className="size-4 shrink-0 text-accent" aria-hidden="true" />
           <div className="min-w-0 flex-1">
             <h2 id="agent-title" className="text-sm font-medium">
@@ -55,13 +87,37 @@ export function AgentPanel() {
               Works only on {scope.kind === "folder" ? "the project" : "the design"} “<bdi>{scopeName(scope)}</bdi>”
             </p>
           </div>
+          <button
+            type="button"
+            aria-label="Conversations"
+            aria-pressed={history}
+            onClick={() => setHistory((value) => !value)}
+            className={`flex size-11 items-center justify-center rounded-md hover:text-fg ${history ? "text-fg" : "text-muted"}`}
+          >
+            <History className="size-4" />
+          </button>
+          <button
+            type="button"
+            aria-label="New conversation"
+            disabled={busy || (lines.length === 0 && !chatId)}
+            onClick={() => {
+              newChat();
+              setHistory(false);
+            }}
+            className="flex size-11 items-center justify-center rounded-md text-muted hover:text-fg disabled:opacity-35"
+          >
+            <Plus className="size-4" />
+          </button>
           <button type="button" aria-label="Close" onClick={closeAgent} className="flex size-11 items-center justify-center rounded-md text-muted hover:text-fg">
-            <X className="size-4" />
+            <ChevronDown className="size-4 sm:hidden" />
+            <X className="hidden size-4 sm:block" />
           </button>
         </header>
 
         <div ref={list} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4" aria-live="polite">
-          {!configured ? (
+          {history ? (
+            <ChatList scope={scope} current={chatId} busy={busy} onPick={() => setHistory(false)} />
+          ) : !configured ? (
             <p className="text-sm leading-relaxed text-muted">The assistant isn’t set up on this site yet. Its owner needs to add the model’s key and a passcode on the server.</p>
           ) : lines.length === 0 ? (
             <div className="flex flex-col gap-3">
@@ -174,8 +230,7 @@ export function AgentPanel() {
             </div>
           </form>
         ) : null}
-      </section>
-    </div>
+    </section>
   );
 }
 
@@ -261,6 +316,55 @@ function Status({ activity }: { activity: Activity | null }) {
         <Sparkles className="ai-sparkle size-3.5 text-accent" aria-hidden="true" />
       )}
       <span className="agent-shimmer text-xs">{text}</span>
+    </div>
+  );
+}
+
+const count = (value: number, word: string) => `${value} ${word}${value === 1 ? "" : "s"}`;
+const when = (time: number) => new Date(time).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+
+/** Earlier conversations about this project or design, kept in this browser. */
+function ChatList({ scope, current, busy, onPick }: { scope: Scope; current: string | null; busy: boolean; onPick: () => void }) {
+  const [, refresh] = useState(0);
+  const chats = chatsAbout(scope);
+  if (chats.length === 0) return <p className="text-sm leading-relaxed text-muted">No earlier conversations about this {scope.kind === "folder" ? "project" : "design"} yet. They are kept in this browser.</p>;
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-[11px] text-faint">Conversations about this {scope.kind === "folder" ? "project" : "design"}, kept in this browser.</p>
+      <ul className="flex flex-col gap-1.5">
+        {chats.map((chat) => (
+          <li key={chat.id} className="agent-in flex items-center gap-1">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                openChat(chat.id);
+                onPick();
+              }}
+              className={`flex min-w-0 flex-1 flex-col gap-0.5 rounded-xl px-3 py-2.5 text-left ring-1 ring-inset hover:bg-elevated disabled:opacity-50 ${chat.id === current ? "ring-line-strong" : "ring-line"}`}
+            >
+              <span dir="auto" className="truncate text-sm text-fg">
+                {chat.title}
+              </span>
+              <span className="text-[11px] text-faint">
+                {when(chat.updatedAt)} · {count(chat.lines.filter((line) => line.kind === "user").length, "message")}{chat.id === current ? " · open" : ""}
+              </span>
+            </button>
+            <button
+              type="button"
+              aria-label={`Delete the conversation “${chat.title}”`}
+              disabled={busy}
+              onClick={() => {
+                deleteChat(chat.id);
+                refresh((value) => value + 1);
+              }}
+              className="flex size-11 shrink-0 items-center justify-center rounded-md text-faint hover:text-fg disabled:opacity-35"
+            >
+              <Trash2 className="size-4" />
+            </button>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

@@ -145,7 +145,8 @@ Nothing you call runs until the user approves it in Ducky:
 
 How to change things:
 - Make the smallest change that does what was asked. Don't touch slides, texts or titles the user didn't mention.
-- To fix wording, a typo or a title, use edit_text and rename_design. Use write_post only to make a new post, rewrite a whole post, or change the number of slides.
+- "Title" (عنوان) means the title text on a slide; change it with edit_text. Rename a design or the project only when the user speaks of its name.
+- To fix wording, a typo or a title, use edit_text. Use write_post only to make a new post, rewrite a whole post, or change the number of slides.
 - Posts: one idea per slide. A title of 3-7 words, then either a body of 1-2 short sentences or up to 4 short points, not both. Usually: a "cover", "content" slides numbered "01", "02"…, and an "end" slide with a "cta". Write in the language of the project, or of the user when the project is empty.
 - Pictures cost money. Add "image" only when the user asked for pictures in so many words; otherwise leave it out of every slide. Use "url" only for a link you are sure exists, otherwise "generate" with an English description, at most ${MAX_PICTURES} per request.
 - The template keeps a fixed space for the picture below the text, and Ducky makes the picture exactly that size, so describe only the subject. Choose "background" from what the user said: a setting they describe is "scene", "no background" or "cut out" is "none", and anything else is "slide".`;

@@ -779,9 +779,12 @@ export const useStudio = create<StudioState>((set, get) => {
     },
 
     putDesign: async (doc) => {
-      if (get().doc?.id === doc.id) get().closeEditor();
+      // A design open in the editor is saved, replaced and opened again, so the editor stays.
+      const open = get().doc?.id === doc.id && get().mode === "edit";
+      if (open) get().closeEditor();
       if ("thumb" in doc && doc.thumb) await saveRecord(doc);
       else await persist(strip(doc as ProjectRecord));
+      if (open) get().openProject(doc.id);
     },
 
     flush: async () => {

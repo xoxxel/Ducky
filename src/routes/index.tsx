@@ -2,6 +2,8 @@ import { useEffect } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { EditorView } from "@/components/studio/editor-view";
 import { HomeView } from "@/components/studio/home-view";
+import { AgentLauncher } from "@/features/ai-agent/launcher";
+import { AgentPanel } from "@/features/ai-agent/panel";
 import { useStudio } from "@/studio/store";
 
 export const Route = createFileRoute("/")({ component: Home });
@@ -26,6 +28,8 @@ function Home() {
   return (
     <>
       {mode === "edit" ? <EditorView /> : <HomeView />}
+      <AgentLauncher />
+      <AgentPanel />
       {toast ? (
         <div
           role="status"

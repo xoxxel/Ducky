@@ -36,7 +36,12 @@ export type Decision = { kind: "apply" | "apply-without-pictures" | "cancel"; no
 /** What the last run changed, to put back. */
 type Undo = { folderName: string | null; before: ProjectRecord[]; changed: string[]; added: string[]; removed: string[] };
 
+/** A saved conversation about one project or design. */
+export type Chat = { id: string; topic: Scope; title: string; lines: Line[]; messages: Message[]; updatedAt: number };
+
 type AgentState = {
+  /** The conversation on screen; null until its first message. */
+  chatId: string | null;
   /** The open panel's project; null when it is closed. */
   scope: Scope | null;
   /** What the conversation is about; it stays when the panel is closed. */
@@ -53,6 +58,7 @@ type AgentState = {
 };
 
 export const useAgent = create<AgentState>(() => ({
+  chatId: null,
   scope: null,
   topic: null,
   lines: [],
@@ -92,19 +98,109 @@ function waitForDecision(pending: Pending, signal: AbortSignal): Promise<Decisio
   });
 }
 
+/* ---------- saved conversations ---------- */
+
+const CHATS_KEY = "ducky.ai.chats";
+/** Kept in this browser only; the oldest go first. */
+const MAX_CHATS = 30;
+const MAX_SAVED_LINES = 120;
+/** Earlier messages sent with a request; the server takes at most 60, and a request adds its own. */
+const MAX_HISTORY = 30;
+
+const sameScope = (one: Scope | null, two: Scope | null) => !!one && !!two && one.kind === two.kind && one.id === two.id;
+
+export function readChats(): Chat[] {
+  try {
+    const raw = typeof localStorage === "undefined" ? null : localStorage.getItem(CHATS_KEY);
+    const list = raw ? (JSON.parse(raw) as Chat[]) : [];
+    return Array.isArray(list) ? list.filter((chat) => chat && typeof chat.id === "string" && Array.isArray(chat.messages)) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeChats(list: Chat[]) {
+  const sorted = [...list].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, MAX_CHATS);
+  // Storage is small: when full, the oldest conversations give way.
+  for (let keep = sorted.length; keep > 0; keep = Math.floor(keep / 2)) {
+    try {
+      localStorage.setItem(CHATS_KEY, JSON.stringify(sorted.slice(0, keep)));
+      return;
+    } catch {
+      continue;
+    }
+  }
+}
+
+/** The conversations about one project or design, newest first. */
+export const chatsAbout = (scope: Scope) => readChats().filter((chat) => sameScope(chat.topic, scope)).sort((a, b) => b.updatedAt - a.updatedAt);
+
+/** Saves the conversation on screen, once it has something in it. */
+function saveChat() {
+  const { chatId, topic, lines, messages } = useAgent.getState();
+  if (!topic || messages.length === 0) return;
+  const id = chatId ?? crypto.randomUUID();
+  const title = lines.find((line) => line.kind === "user")?.text.slice(0, 80) ?? "Conversation";
+  const chat: Chat = { id, topic, title, lines: lines.slice(-MAX_SAVED_LINES), messages, updatedAt: Date.now() };
+  writeChats([chat, ...readChats().filter((item) => item.id !== id)]);
+  if (chatId !== id) useAgent.setState({ chatId: id });
+}
+
+function show(chat: Chat | null, topic: Scope) {
+  controller?.abort();
+  decide = null;
+  useAgent.setState({ topic, chatId: chat?.id ?? null, lines: chat?.lines ?? [], messages: chat?.messages ?? [], busy: false, undo: null, pending: null, activity: null });
+}
+
+/** Starts a new conversation about the same project; the last one stays in the history. */
+export function newChat() {
+  const { topic, busy } = useAgent.getState();
+  if (!topic || busy) return;
+  saveChat();
+  show(null, topic);
+}
+
+export function openChat(id: string) {
+  const chat = readChats().find((item) => item.id === id);
+  if (!chat || useAgent.getState().busy) return;
+  saveChat();
+  show(chat, chat.topic);
+}
+
+export function deleteChat(id: string) {
+  writeChats(readChats().filter((chat) => chat.id !== id));
+  const { chatId, topic } = useAgent.getState();
+  if (chatId === id && topic) show(null, topic);
+}
+
+/** The earlier messages that go with a request: the latest ones, starting at a request of the user. */
+function recent(messages: Message[]): Message[] {
+  if (messages.length <= MAX_HISTORY) return messages;
+  const tail = messages.slice(-MAX_HISTORY);
+  const start = tail.findIndex((message) => message.role === "user");
+  return start < 0 ? [] : tail.slice(start);
+}
+
 export function openAgent(scope: Scope) {
   const current = useAgent.getState().topic;
-  // Another project starts a new conversation; the same one carries on.
-  if (current?.kind !== scope.kind || current.id !== scope.id) {
-    controller?.abort();
-    decide = null;
-    useAgent.setState({ topic: scope, lines: [], messages: [], busy: false, undo: null, pending: null, activity: null });
+  // Another project shows its own latest conversation; the same one carries on.
+  if (!sameScope(current, scope)) {
+    saveChat();
+    show(chatsAbout(scope)[0] ?? null, scope);
   }
   useAgent.setState({ scope, needsPasscode: !readPasscode() });
   void fetch(API)
     .then((response) => response.json() as Promise<{ configured?: boolean }>)
     .then((answer) => useAgent.setState({ configured: answer.configured !== false }))
     .catch(() => {});
+}
+
+/** What the assistant would work on from here: the design in the editor, else the open folder. */
+export function scopeHere(): Scope | null {
+  const { mode, doc, folderId } = useStudio.getState();
+  if (mode === "edit" && doc) return { kind: "design", id: doc.id };
+  if (folderId) return { kind: "folder", id: folderId };
+  return useAgent.getState().topic;
 }
 
 export function closeAgent() {
@@ -457,7 +553,7 @@ export async function sendToAgent(text: string, passcodeTyped?: string) {
   const run: Run = { scope, undo: { folderName: null, before: designsIn(scope), changed: [], added: [], removed: [] }, kept: new Set(), pictures: 0, signal: controller.signal, passcode };
   say({ kind: "user", text: request });
   // Only the newest request carries the project as it is now; older ones keep just their words.
-  const history = state.messages;
+  const history = recent(state.messages);
   let messages: Message[] = [...history, { role: "user", content: `The ${scope.kind === "folder" ? "project" : "design"} now:\n${describe(scope)}\n\n---\nThe user's message:\n${request}` }];
   useAgent.setState({ busy: true });
   try {
@@ -511,6 +607,7 @@ export async function sendToAgent(text: string, passcodeTyped?: string) {
     decide = null;
     useAgent.setState((current) => ({ busy: false, pending: null, activity: null, messages: plain, undo: changedSomething ? run.undo : current.undo }));
     controller = null;
+    saveChat();
   }
 }
 

@@ -109,6 +109,8 @@ export function EditorView() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
+      // Keys typed to the assistant are its own, not the design's.
+      if (target?.closest("[data-agent]")) return;
       const typing = !!target?.closest("input, textarea, select");
       const meta = event.metaKey || event.ctrlKey;
       if (meta && event.key.toLowerCase() === "z") {
@@ -255,7 +257,7 @@ export function EditorView() {
   return (
     <ColorSamplerProvider>
       <ImageRequestContext.Provider value={requestImage}>
-        <div className="flex h-svh flex-col bg-bg text-fg">
+        <div className="flex h-svh flex-col bg-bg pb-[var(--agent-space,0px)] text-fg">
         <header className="flex h-14 shrink-0 items-center gap-1 border-b border-line px-2 pt-safe">
           <button
             type="button"

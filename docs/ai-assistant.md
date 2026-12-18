@@ -4,6 +4,14 @@ The **Assistant** button in a folder's header, and **Ask the assistant** in a de
 conversation with a language model about that one project (folder) or that one design. It can't see
 or change anything else. All the code is in `src/features/ai-agent`.
 
+A floating button on every screen (`launcher.tsx`) opens it too, on the design in the editor or else
+the open folder. Drag the button to move it to either side; hold it to hide it until Ducky is opened
+again. On phones the panel is a sheet that lowers while the assistant works, and the page makes room
+above it, so the project stays in view. A design changed while it is open in the editor stays open.
+
+Conversations are kept per project or design in this browser (localStorage, the last 30); the
+history button lists them, and **+** starts a new one. Only the latest 30 messages go with a request.
+
 What it can do, as tools (`tools.ts`):
 
 | Tool | What it does |
