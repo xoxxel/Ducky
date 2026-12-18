@@ -304,6 +304,33 @@ async function eachLimited<T>(items: T[], limit: number, run: (item: T) => Promi
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
 }
 
+/** UTF-8, or UTF-16 when the file starts with its byte order mark (Notepad's "Unicode"). */
+function decodeText(bytes: Uint8Array): string {
+  const label = bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le" : bytes[0] === 0xfe && bytes[1] === 0xff ? "utf-16be" : "utf-8";
+  return new TextDecoder(label).decode(bytes).replace(/^\uFEFF/, "");
+}
+
+/**
+ * JSON, also when it was copied from a chat with something around it: a ```json fence, or a
+ * sentence before or after. Returns undefined when there is no JSON object in the text.
+ */
+export function parseLoose(text: string): unknown {
+  const tries = [text.trim()];
+  const fence = /```[a-z]*\s*\n([\s\S]*?)\n\s*```/i.exec(text);
+  if (fence) tries.push(fence[1]!.trim());
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start >= 0 && end > start) tries.push(text.slice(start, end + 1));
+  for (const attempt of tries) {
+    try {
+      return JSON.parse(attempt);
+    } catch {
+      // Try the next way of reading it.
+    }
+  }
+  return undefined;
+}
+
 /** Reads a `.ducky` file of either kind. Returns null when it isn't JSON at all. */
 export async function unpackDucky(input: Uint8Array, readers: PictureReaders = {}): Promise<Unpacked | null> {
   let files: Map<string, Uint8Array> | undefined;
@@ -312,16 +339,12 @@ export async function unpackDucky(input: Uint8Array, readers: PictureReaders = {
     files = await readZip(input);
     const entry = designEntry(files);
     if (!entry) throw new Error(`The zip has no ${DESIGN_FILE}.`);
-    text = new TextDecoder().decode(entry);
+    text = decodeText(entry);
   } else {
-    text = new TextDecoder().decode(input);
+    text = decodeText(input);
   }
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text.replace(/^\uFEFF/, ""));
-  } catch {
-    return null;
-  }
+  const raw = parseLoose(text);
+  if (raw === undefined) return null;
 
   const slots: Slot[] = [];
   if (isPostFile(raw)) {

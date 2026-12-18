@@ -21,14 +21,18 @@ Write one JSON object: `title` and a list of `slides`. Follow these rules:
 - **One post, one file.** All slides of a carousel go in one file. They arrive together in a
   folder named after `title`, so keep `title` short (40 characters at most).
 - **Content only.** Never add positions, sizes, colors or fonts. The templates set them all.
-- **Short text.** A title of 3–7 words. A body of 1–2 sentences, or up to 5 points of a few words
-  each. Text that is far too long is cut, and the toast reports it.
+- **Short text, one idea per slide.** A title of 3–7 words. Then **either** a `body` of 1–2 short
+  sentences **or** up to 4 `points` of a few words each, not both; add a `conclusion` only when it
+  says something new. A slide that holds a lot gets small text that is hard to read on a phone.
+  Text that is far too long is cut, and the toast reports it.
 - **Pictures.** Give a direct link to a real photo file (`.jpg`, `.png` or `.webp`), not to a web
   page. Use only a link you found and opened. When you aren't sure a link exists, leave `image`
   out: the slide is laid out without a picture and still looks finished. A link that fails is
   skipped the same way.
 - **A usual carousel:** a `cover`, 3–7 `content` slides numbered `01`, `02`…, and an `end`.
 - Write the text in the post's language. Persian works as is.
+- **Answer with only the JSON.** People paste it straight into Ducky (Ctrl+V on the home screen)
+  or save it as a `.json` file.
 
 ```json
 {

@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { DEVICE_FOLDER_LABEL, deviceFilesAvailable, isNativeApp } from "@/studio/device-files";
+import { parseLoose } from "@/studio/ducky-file";
 import { DocPreview } from "@/components/studio/doc-preview";
 import { FORMATS, formatById } from "@/studio/formats";
 import { TEMPLATES, type Template } from "@/studio/templates";
@@ -48,6 +49,21 @@ export function HomeView() {
   const heading = showingRecent ? "Recent" : currentFolder ? currentFolder.name : "Projects";
   const native = isNativeApp();
   const files = deviceFilesAvailable();
+
+  // A design or post copied from an AI chat can be pasted (Ctrl+V) anywhere on the home screen.
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("input, textarea, [contenteditable='true']")) return;
+      const text = event.clipboardData?.getData("text/plain") ?? "";
+      const raw = text.length < 20_000_000 ? parseLoose(text) : undefined;
+      if (!raw || typeof raw !== "object" || !["slides", "projects", "layers"].some((key) => key in raw)) return;
+      event.preventDefault();
+      void useStudio.getState().importFile(new File([text], "pasted.json", { type: "application/json" }));
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, []);
 
   async function onImport(list: FileList | null) {
     for (const file of Array.from(list ?? [])) {
@@ -268,7 +284,7 @@ export function HomeView() {
                 ? `Every design is also saved as a file on this phone in ${DEVICE_FOLDER_LABEL}. Use Back up all to keep everything in one file you can store anywhere, and Import to bring designs back.`
                 : native
                   ? "Designs are saved inside the app. Use Back up all to keep a copy as a file — you can Import it again anytime, even after reinstalling."
-                  : "Designs are saved in this browser. Use Back up all to download a file you can Import again on any device."}
+                  : "Designs are saved in this browser. Use Back up all to download a file you can Import again on any device. A design or post copied from an AI chat can be pasted here with Ctrl+V."}
             </p>
           </section>
         </main>
@@ -278,7 +294,7 @@ export function HomeView() {
         ref={importRef}
         type="file"
         multiple
-        accept={native ? undefined : ".ducky,.json,.zip,application/json,application/zip"}
+        accept={native ? undefined : ".ducky,.json,.zip,.txt,application/json,application/zip,text/plain"}
         className="hidden"
         onChange={(event) => {
           void onImport(event.target.files);

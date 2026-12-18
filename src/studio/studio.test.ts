@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { contentBounds, coversCanvas, isEmptySlot, placeInside, tuckBehind, type BoxOf } from "./board.ts";
 import { checkDesign } from "./check.ts";
-import { assetPath, assetPathsOf, packDesigns, unpackDucky, withAssetPaths, withPictures } from "./ducky-file.ts";
+import { assetPath, assetPathsOf, packDesigns, parseLoose, unpackDucky, withAssetPaths, withPictures } from "./ducky-file.ts";
 import { readZip, writeZip } from "./zip.ts";
 import { checkPost, isPostFile } from "./kardano/post-file.ts";
 import { clampPan, fitBounds, type View } from "./geometry.ts";
@@ -314,4 +314,13 @@ test("a post file that can't be laid out says which slide is wrong", () => {
   assert.deepEqual(post.slides[0], { template: "end", title: "Bye", points: ["x"] });
   assert.equal(problems.length, 1);
   assert.equal(isPostFile({ projects: [] }), false);
+});
+
+test("files copied from a chat are read: fences, words around the JSON, UTF-16", async () => {
+  const json = JSON.stringify({ slides: [{ template: "cover", title: "A" }] });
+  assert.deepEqual(parseLoose("Here it is:\n```json\n" + json + "\n```\nEnjoy!"), JSON.parse(json));
+  assert.deepEqual(parseLoose(`Sure! ${json} Hope it helps.`), JSON.parse(json));
+  assert.equal(parseLoose("no json here"), undefined);
+  const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(json, "utf16le")]);
+  assert.deepEqual((await unpackDucky(new Uint8Array(utf16)))!.raw, JSON.parse(json));
 });
