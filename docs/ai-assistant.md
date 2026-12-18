@@ -13,6 +13,17 @@ What it can do, as tools (`tools.ts`):
 | `edit_text` | Replaces the text of one text layer, e.g. a typo or a reworded line |
 | `write_post` | Lays the whole project out again as a carousel, from content only, with the post templates ([posts.md](posts.md)). Slide N replaces slide N; slides past the new end are removed. Pictures come from a link or are made by the image service, at most 4 per request |
 
+## Asking before changing
+
+- A question, or a request to review or judge the project, gets an answer in words only; the model
+  suggests changes and asks whether to make them. When a request is unclear it asks instead of
+  guessing.
+- Nothing runs until the user approves. When the model wants to change something, it first says what
+  it understood, and the panel shows the plan: each rename, each text as before → after, the slides
+  of a rewrite, and how many pictures it would make (they cost money). **Apply** runs it, **Apply
+  without pictures** runs it with no new pictures, **Cancel** changes nothing. Writing a message
+  instead sends it to the model as the reason, and it plans again.
+
 ## Safety
 
 - Before its first change to a design in a request, the design is kept in its Version history as

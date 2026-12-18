@@ -1,16 +1,16 @@
 /** The assistant's conversation about one project or one design. */
-import { ArrowUp, Check, LoaderCircle, RotateCcw, Sparkles, Square, X } from "lucide-react";
+import { ArrowUp, Check, CircleHelp, ImageOff, LoaderCircle, RotateCcw, Sparkles, Square, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { closeAgent, scopeName, sendToAgent, stopAgent, undoAgent, useAgent } from "./session";
+import { answerPlan, closeAgent, replyToPlan, scopeName, sendToAgent, stopAgent, undoAgent, useAgent, type Pending } from "./session";
 import { useStudio } from "@/studio/store";
 
 const IDEAS = {
-  folder: ["Fix typos and tidy the titles", "Make the slide titles shorter and punchier", "Add a picture to the cover"],
-  design: ["Fix typos", "Make the title shorter"],
+  folder: ["Review the project and suggest improvements", "Fix typos and tidy the titles", "Make the slide titles shorter and punchier"],
+  design: ["What could be better in this design?", "Fix typos", "Make the title shorter"],
 };
 
 export function AgentPanel() {
-  const { scope, lines, busy, needsPasscode, configured, undo } = useAgent();
+  const { scope, lines, busy, needsPasscode, configured, undo, pending } = useAgent();
   useStudio((state) => state.projects);
   const [text, setText] = useState("");
   const [passcode, setPasscode] = useState("");
@@ -18,7 +18,7 @@ export function AgentPanel() {
 
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight, behavior: "smooth" });
-  }, [lines.length, busy]);
+  }, [lines.length, busy, pending]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") closeAgent();
@@ -28,10 +28,12 @@ export function AgentPanel() {
   }, []);
 
   if (!scope) return null;
-  const ready = !!text.trim() && !busy && (!needsPasscode || !!passcode.trim());
+  const working = busy && !pending;
+  const ready = !!text.trim() && !working && (!needsPasscode || !!passcode.trim());
   const send = (words = text) => {
-    if (!words.trim() || busy || (needsPasscode && !passcode.trim())) return;
-    void sendToAgent(words, needsPasscode ? passcode : undefined);
+    if (!words.trim() || working || (needsPasscode && !passcode.trim())) return;
+    if (pending) replyToPlan(words);
+    else void sendToAgent(words, needsPasscode ? passcode : undefined);
     setText("");
     setPasscode("");
   };
@@ -61,7 +63,7 @@ export function AgentPanel() {
           ) : lines.length === 0 ? (
             <div className="flex flex-col gap-3">
               <p className="text-sm leading-relaxed text-muted">
-                Ask for a change to {scope.kind === "folder" ? "this project’s designs" : "this design"}: wording, titles, a rewrite or pictures. Each design is kept as a version before it changes, so anything can be undone.
+                Ask about {scope.kind === "folder" ? "this project" : "this design"}, or for a change: wording, titles, a rewrite or pictures. Nothing changes until you approve the plan, and every change can be undone.
               </p>
               <div className="flex flex-wrap gap-2">
                 {IDEAS[scope.kind].map((idea) => (
@@ -91,12 +93,17 @@ export function AgentPanel() {
                     </p>
                   ) : (
                     <p dir="auto" className={`max-w-[92%] whitespace-pre-wrap text-sm leading-relaxed ${line.kind === "error" ? "text-danger" : "text-fg"}`}>
-                      {line.text}
+                      {line.kind === "assistant" ? withBold(line.text) : line.text}
                     </p>
                   )}
                 </li>
               ))}
-              {busy ? (
+              {pending ? (
+                <li>
+                  <PlanCard pending={pending} />
+                </li>
+              ) : null}
+              {working ? (
                 <li className="flex items-center gap-2 text-xs text-faint">
                   <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
                   Working…
@@ -143,7 +150,7 @@ export function AgentPanel() {
                 dir="auto"
                 rows={1}
                 aria-label="Message to the assistant"
-                placeholder="What should change?"
+                placeholder={pending ? "Or say what to do instead…" : "Ask, or say what should change"}
                 onChange={(event) => setText(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -153,7 +160,7 @@ export function AgentPanel() {
                 }}
                 className="max-h-32 min-h-9 flex-1 resize-none bg-transparent px-2 py-2 text-base text-fg outline-none [field-sizing:content] placeholder:text-faint lg:text-sm"
               />
-              {busy ? (
+              {working ? (
                 <button type="button" aria-label="Stop" onClick={stopAgent} className="flex size-9 shrink-0 items-center justify-center rounded-full bg-fg text-bg">
                   <Square className="size-3.5" fill="currentColor" />
                 </button>
@@ -166,6 +173,56 @@ export function AgentPanel() {
           </form>
         ) : null}
       </section>
+    </div>
+  );
+}
+
+/** The model writes **bold** in its answers; show it as bold, not as stars. */
+function withBold(text: string) {
+  return text.split(/\*\*(.+?)\*\*/g).map((part, index) => (index % 2 ? <strong key={index} className="font-semibold">{part}</strong> : part));
+}
+
+/** The changes the model wants to make, waiting for the user's OK. */
+function PlanCard({ pending }: { pending: Pending }) {
+  return (
+    <div className="flex flex-col gap-3 rounded-2xl bg-elevated p-3.5 ring-1 ring-inset ring-line">
+      <p className="flex items-center gap-2 text-xs font-medium text-fg">
+        <CircleHelp className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
+        Apply these changes? Nothing has changed yet.
+      </p>
+      <ul className="flex flex-col gap-2">
+        {pending.items.map((item, index) => (
+          <li key={index} className="flex flex-col gap-1 text-sm text-fg">
+            <span dir="auto">• {item.text}</span>
+            {item.detail ? (
+              <span dir="auto" className="whitespace-pre-wrap rounded-lg bg-bg px-2.5 py-1.5 text-xs leading-relaxed text-muted">
+                {item.detail}
+              </span>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      {pending.pictures ? (
+        <p className="text-xs text-muted">
+          Makes {pending.pictures} new picture{pending.pictures === 1 ? "" : "s"}. Each one costs money.
+        </p>
+      ) : null}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => answerPlan({ kind: "apply" })} className="flex h-9 items-center gap-1.5 rounded-full bg-fg px-3.5 text-xs font-medium text-bg">
+          <Check className="size-3.5" aria-hidden="true" />
+          Apply
+        </button>
+        {pending.pictures ? (
+          <button type="button" onClick={() => answerPlan({ kind: "apply-without-pictures" })} className="flex h-9 items-center gap-1.5 rounded-full px-3 text-xs text-fg ring-1 ring-inset ring-line hover:bg-bg">
+            <ImageOff className="size-3.5" aria-hidden="true" />
+            Apply without pictures
+          </button>
+        ) : null}
+        <button type="button" onClick={() => answerPlan({ kind: "cancel" })} className="flex h-9 items-center rounded-full px-3 text-xs text-fg ring-1 ring-inset ring-line hover:bg-bg">
+          Cancel
+        </button>
+      </div>
+      <p className="text-[11px] text-faint">Or write below what to do instead.</p>
     </div>
   );
 }

@@ -1,8 +1,8 @@
 /**
  * The assistant in the browser. It works on one project (a folder) or one design: each turn goes
  * to the server, which asks the model; the model's tool calls are checked and carried out here, on
- * the user's own designs. Every design is kept as a version before its first change, and the last
- * run can be undone as a whole.
+ * the user's own designs, but only after the user approves the plan. Every design is kept as a
+ * version before its first change, and the last run can be undone as a whole.
  */
 import { create } from "zustand";
 import { readPasscode, requestPicture, savePasscode } from "@/features/ai-image/client";
@@ -25,6 +25,12 @@ type Message =
   | { role: "assistant"; content?: string | null; tool_calls?: ToolCall[] }
   | { role: "tool"; tool_call_id: string; content: string };
 
+/** One change the model asks for, as the user reads it before approving. */
+export type PlanItem = { text: string; detail?: string };
+/** Changes waiting for the user's OK. */
+export type Pending = { items: PlanItem[]; pictures: number };
+export type Decision = { kind: "apply" | "apply-without-pictures" | "cancel"; note?: string };
+
 /** What the last run changed, to put back. */
 type Undo = { folderName: string | null; before: ProjectRecord[]; changed: string[]; added: string[]; removed: string[] };
 
@@ -39,6 +45,8 @@ type AgentState = {
   needsPasscode: boolean;
   configured: boolean;
   undo: Undo | null;
+  /** The plan the user hasn't approved yet. */
+  pending: Pending | null;
 };
 
 export const useAgent = create<AgentState>(() => ({
@@ -50,16 +58,43 @@ export const useAgent = create<AgentState>(() => ({
   needsPasscode: false,
   configured: true,
   undo: null,
+  pending: null,
 }));
 
 let controller: AbortController | null = null;
+let decide: ((decision: Decision) => void) | null = null;
+
+/** The user's answer to the plan on screen. */
+export function answerPlan(decision: Decision) {
+  const resolve = decide;
+  decide = null;
+  useAgent.setState({ pending: null });
+  resolve?.(decision);
+}
+
+/** A message typed while a plan waits: the plan isn't applied, and the model hears why. */
+export function replyToPlan(text: string) {
+  const note = text.trim();
+  if (!note || !useAgent.getState().pending) return;
+  say({ kind: "user", text: note });
+  answerPlan({ kind: "cancel", note });
+}
+
+function waitForDecision(pending: Pending, signal: AbortSignal): Promise<Decision> {
+  return new Promise((resolve, reject) => {
+    decide = resolve;
+    useAgent.setState({ pending });
+    signal.addEventListener("abort", () => reject(new DOMException("Stopped", "AbortError")), { once: true });
+  });
+}
 
 export function openAgent(scope: Scope) {
   const current = useAgent.getState().topic;
   // Another project starts a new conversation; the same one carries on.
   if (current?.kind !== scope.kind || current.id !== scope.id) {
     controller?.abort();
-    useAgent.setState({ topic: scope, lines: [], messages: [], busy: false, undo: null });
+    decide = null;
+    useAgent.setState({ topic: scope, lines: [], messages: [], busy: false, undo: null, pending: null });
   }
   useAgent.setState({ scope, needsPasscode: !readPasscode() });
   void fetch(API)
@@ -185,11 +220,21 @@ async function slidePicture(run: Run, slide: { template: string; theme?: string;
   }
 }
 
+/** Where a post of `count` slides goes in the project: slide N takes the place of slide N. */
+function postIds(scope: Scope, count: number) {
+  const folderId = scope.id;
+  const existing = designsIn(scope);
+  const ids = Array.from({ length: count }, (_, index) => (folderId.startsWith("post-") ? postSlideId({ id: folderId }, index) : (existing[index]?.id ?? postSlideId({ id: folderId }, index))));
+  const extra = existing.filter((design) => !ids.includes(design.id));
+  // Slides of this post past its new end go; other designs in the folder stay.
+  const gone = extra.filter((design) => design.id.startsWith(`${folderId}-`) && /^\d+\s/.test(design.title));
+  return { ids, existing, extra, gone };
+}
+
 async function writePost(run: Run, slides: Record<string, unknown>[]): Promise<string> {
   if (run.scope.kind !== "folder") throw new ToolError("write_post only works on a whole project, not on one design.");
   const studio = useStudio.getState();
   const folderId = run.scope.id;
-  const existing = designsIn(run.scope);
   const notes: string[] = [];
   const raw = slides.map((slide) => ({ ...slide })) as (Record<string, unknown> & { template: string; theme?: string; image?: { url?: string; generate?: string } })[];
   for (const [index, slide] of raw.entries()) {
@@ -202,7 +247,7 @@ async function writePost(run: Run, slides: Record<string, unknown>[]): Promise<s
   const { makePost } = await import("@/studio/kardano/make");
   const made = await makePost({ ...post, id: folderId });
   // Slide N takes the place of the project's slide N, so it is updated rather than copied.
-  const ids = made.projects.map((_, index) => (folderId.startsWith("post-") ? postSlideId({ id: folderId }, index) : (existing[index]?.id ?? postSlideId({ id: folderId }, index))));
+  const { ids, extra, gone } = postIds(run.scope, made.projects.length);
   for (const [index, doc] of made.projects.entries()) {
     const id = ids[index]!;
     const before = studio.projects.find((project) => project.id === id);
@@ -211,9 +256,6 @@ async function writePost(run: Run, slides: Record<string, unknown>[]): Promise<s
     const next: DesignDoc = { ...doc, id, folderId, createdAt: before?.createdAt ?? doc.createdAt, updatedAt: Date.now() - index };
     await useStudio.getState().putDesign(next);
   }
-  // Slides of this post past its new end go; other designs in the folder stay.
-  const extra = existing.filter((design) => !ids.includes(design.id));
-  const gone = extra.filter((design) => design.id.startsWith(`${folderId}-`) && /^\d+\s/.test(design.title));
   for (const design of gone) {
     run.undo.removed.push(design.id);
     await useStudio.getState().deleteProject(design.id);
@@ -229,41 +271,102 @@ async function writePost(run: Run, slides: Record<string, unknown>[]): Promise<s
     .join(" ");
 }
 
-async function carryOut(run: Run, call: ToolCall): Promise<{ result: string; line: string }> {
+type Checked = { call: ToolCall; name: ToolName; args: Record<string, unknown> } | { call: ToolCall; error: string };
+
+const clip = (text: string, length = 90) => (text.length > length ? `${text.slice(0, length - 1)}…` : text);
+
+/** Checks one call before the user sees it: the tool, its arguments and that its ids are in the project. */
+function check(scope: Scope, call: ToolCall): Checked {
   const name = call.function.name as ToolName;
-  const check = ARGUMENTS[name];
-  if (!check) return { result: `Error: there is no tool “${call.function.name}”.`, line: "" };
-  let args: unknown;
+  const schema = ARGUMENTS[name];
+  if (!schema) return { call, error: `Error: there is no tool “${call.function.name}”.` };
+  let raw: unknown;
   try {
-    args = JSON.parse(call.function.arguments || "{}");
+    raw = JSON.parse(call.function.arguments || "{}");
   } catch {
-    return { result: "Error: the arguments weren’t valid JSON. Try again.", line: "" };
+    return { call, error: "Error: the arguments weren’t valid JSON. Try again." };
   }
-  const parsed = check.safeParse(args);
-  if (!parsed.success) return { result: `Error: ${parsed.error.issues[0]?.path.join(".") || "arguments"} is missing or not valid.`, line: "" };
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) return { call, error: `Error: ${parsed.error.issues[0]?.path.join(".") || "arguments"} is missing or not valid.` };
+  const args = parsed.data as Record<string, unknown>;
+  const where = scope.kind === "folder" ? "project" : "conversation";
+  if ((name === "rename_project" || name === "write_post") && scope.kind !== "folder") return { call, error: `Error: ${name} only works on a whole project, not on one design.` };
+  if (name === "rename_design" || name === "edit_text") {
+    const design = designsIn(scope).find((item) => item.id === args.design_id);
+    if (!design) return { call, error: `Error: there is no design “${String(args.design_id)}” in this ${where}. Use the ids from the project JSON.` };
+    if (name === "edit_text" && !textLayers(design.layers).some((layer) => layer.id === args.layer_id)) return { call, error: `Error: there is no text layer “${String(args.layer_id)}” in that design.` };
+  }
+  return { call, name, args };
+}
+
+const generated = (slides: { image?: { url?: string; generate?: string } }[]) => slides.filter((slide) => slide.image?.generate?.trim()).length;
+
+/** The plan in words, for the user to approve. */
+function describePlan(scope: Scope, calls: Checked[]): Pending {
+  const items: PlanItem[] = [];
+  let pictures = 0;
+  for (const checked of calls) {
+    if ("error" in checked) continue;
+    const { name, args } = checked;
+    const design = designsIn(scope).find((item) => item.id === args.design_id);
+    switch (name) {
+      case "rename_project":
+        items.push({ text: `Rename the project to ${named(String(args.name))}` });
+        break;
+      case "rename_design":
+        items.push({ text: `Rename ${named(design?.title ?? "")} to ${named(String(args.title))}` });
+        break;
+      case "edit_text": {
+        const layer = design ? textLayers(design.layers).find((item) => item.id === args.layer_id) : undefined;
+        items.push({ text: `Change a text in ${named(design?.title ?? "")}`, detail: `${clip(layer?.text ?? "")}\n→ ${clip(String(args.text))}` });
+        break;
+      }
+      case "write_post": {
+        const slides = args.slides as { title: string; image?: { url?: string; generate?: string } }[];
+        const { ids, existing, gone } = postIds(scope, slides.length);
+        const replaced = ids.filter((id) => existing.some((item) => item.id === id)).length;
+        const parts = [replaced ? `replaces ${replaced} slide${replaced === 1 ? "" : "s"}` : "", ids.length > replaced ? `adds ${ids.length - replaced}` : "", gone.length ? `removes ${gone.length}` : ""].filter(Boolean);
+        items.push({
+          text: `Lay out the project again as ${slides.length} slides${parts.length ? ` (${parts.join(", ")})` : ""}`,
+          detail: slides.map((slide, index) => `${index + 1}. ${clip(slide.title, 60)}`).join("\n"),
+        });
+        pictures += generated(slides);
+        break;
+      }
+    }
+  }
+  return { items, pictures: Math.min(pictures, MAX_PICTURES) };
+}
+
+function withoutPictures(args: Record<string, unknown>): Record<string, unknown> {
+  if (!Array.isArray(args.slides)) return args;
+  return { ...args, slides: (args.slides as Record<string, unknown>[]).map((slide) => ({ ...slide, image: (slide.image as { url?: string } | undefined)?.url ? { url: (slide.image as { url: string }).url } : undefined })) };
+}
+
+async function carryOut(run: Run, name: ToolName, args: Record<string, unknown>): Promise<{ result: string; line: string }> {
   const studio = useStudio.getState();
   try {
     switch (name) {
       case "rename_project": {
         if (run.scope.kind !== "folder") throw new ToolError("Only a project (folder) can be renamed here.");
-        const { name: next } = parsed.data as { name: string };
+        const next = String(args.name);
         run.undo.folderName ??= scopeName(run.scope);
         studio.renameFolder(run.scope.id, next);
         return { result: "Done.", line: `Renamed the project to ${named(next)}` };
       }
       case "rename_design": {
-        const { design_id, title } = parsed.data as { design_id: string; title: string };
-        const design = own(run, design_id);
+        const design = own(run, String(args.design_id));
+        const title = String(args.title);
         await keep(run, design);
         await studio.renameProject(design.id, title);
         return { result: "Done.", line: `Renamed ${named(design.title)} to ${named(title)}` };
       }
       case "edit_text": {
-        const { design_id, layer_id, text } = parsed.data as { design_id: string; layer_id: string; text: string };
-        const design = own(run, design_id);
+        const design = own(run, String(args.design_id));
+        const text = String(args.text);
         const copy = structuredClone(design);
-        const layer = textLayers(copy.layers).find((item) => item.id === layer_id);
-        if (!layer) throw new ToolError(`There is no text layer “${layer_id}” in that design.`);
+        const layer = textLayers(copy.layers).find((item) => item.id === args.layer_id);
+        if (!layer) throw new ToolError(`There is no text layer “${String(args.layer_id)}” in that design.`);
         if (layer.text === text) return { result: "That text was already so.", line: "" };
         await keep(run, design);
         layer.text = text;
@@ -272,7 +375,7 @@ async function carryOut(run: Run, call: ToolCall): Promise<{ result: string; lin
         return { result: "Done.", line: `Changed a text in ${named(design.title)}` };
       }
       case "write_post": {
-        const { slides } = parsed.data as { slides: Record<string, unknown>[] };
+        const slides = args.slides as Record<string, unknown>[];
         const result = await writePost(run, slides);
         return { result, line: `Laid out ${slides.length} slides` };
       }
@@ -329,7 +432,7 @@ export async function sendToAgent(text: string, passcodeTyped?: string) {
   say({ kind: "user", text: request });
   // Only the newest request carries the project as it is now; older ones keep just their words.
   const history = state.messages;
-  let messages: Message[] = [...history, { role: "user", content: `${request}\n\n---\nThe ${scope.kind === "folder" ? "project" : "design"} now:\n${describe(scope)}` }];
+  let messages: Message[] = [...history, { role: "user", content: `The ${scope.kind === "folder" ? "project" : "design"} now:\n${describe(scope)}\n\n---\nThe user's message:\n${request}` }];
   useAgent.setState({ busy: true });
   try {
     for (let step = 0; ; step += 1) {
@@ -339,14 +442,32 @@ export async function sendToAgent(text: string, passcodeTyped?: string) {
       }
       const { message, finish } = await ask(messages, passcode, run.signal);
       messages = [...messages, message];
-      if (!message.tool_calls?.length || finish !== "tool_calls") {
-        if (message.content?.trim()) say({ kind: "assistant", text: message.content.trim() });
+      // With tool calls this is what the model understood, for the user to check before approving.
+      if (message.content?.trim()) say({ kind: "assistant", text: message.content.trim() });
+      if (!message.tool_calls?.length || finish !== "tool_calls") break;
+      const calls = message.tool_calls.map((call) => check(scope, call));
+      const plan = describePlan(scope, calls);
+      // Nothing changes until the user says so; calls that failed the checks go back as errors.
+      const decision: Decision = plan.items.length ? await waitForDecision(plan, run.signal) : { kind: "apply" };
+      if (decision.kind === "cancel") {
+        const declined = decision.note
+          ? `Not done: the user didn't approve this plan. They said: “${decision.note}”. Follow that; if it is a change, plan it again.`
+          : "Not done: the user cancelled this plan. Nothing was changed.";
+        messages = [...messages, ...calls.map((checked) => ({ role: "tool" as const, tool_call_id: checked.call.id, content: "error" in checked ? checked.error : declined }))];
+        if (decision.note) continue;
+        say({ kind: "action", text: "Cancelled. Nothing was changed." });
         break;
       }
-      for (const call of message.tool_calls) {
-        const { result, line } = await carryOut(run, call);
+      for (const checked of calls) {
+        if ("error" in checked) {
+          messages = [...messages, { role: "tool", tool_call_id: checked.call.id, content: checked.error }];
+          continue;
+        }
+        const strip = decision.kind === "apply-without-pictures" && Array.isArray(checked.args.slides) && generated(checked.args.slides as { image?: { generate?: string } }[]) > 0;
+        const { result, line } = await carryOut(run, checked.name, strip ? withoutPictures(checked.args) : checked.args);
         if (line) say({ kind: "action", text: line });
-        messages = [...messages, { role: "tool", tool_call_id: call.id, content: result }];
+        const note = strip ? "The user chose to apply this without pictures, so as they wanted no picture was made and no slide has a new picture. " : "";
+        messages = [...messages, { role: "tool", tool_call_id: checked.call.id, content: note + result }];
       }
     }
   } catch (error) {
@@ -358,7 +479,8 @@ export async function sendToAgent(text: string, passcodeTyped?: string) {
     const kept = whole ? messages : [...messages.slice(0, history.length + 1), { role: "assistant" as const, content: "(Stopped before finishing.)" }];
     const plain = kept.map((message, index) => (message.role === "user" && index === history.length ? { role: "user" as const, content: request } : message));
     const changedSomething = run.undo.changed.length + run.undo.added.length + run.undo.removed.length > 0 || run.undo.folderName !== null;
-    useAgent.setState((current) => ({ busy: false, messages: plain, undo: changedSomething ? run.undo : current.undo }));
+    decide = null;
+    useAgent.setState((current) => ({ busy: false, pending: null, messages: plain, undo: changedSomething ? run.undo : current.undo }));
     controller = null;
   }
 }
