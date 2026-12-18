@@ -17,6 +17,7 @@ import {
   MoreHorizontal,
   Plus,
   RotateCcw,
+  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -28,6 +29,8 @@ import { TEMPLATES, type Template } from "@/studio/templates";
 import { useStudio } from "@/studio/store";
 import type { Folder, ProjectRecord } from "@/studio/types";
 import { VERSIONS_KEPT, type Version, type VersionSource } from "@/studio/idb";
+import { AgentPanel } from "@/features/ai-agent/panel";
+import { openAgent } from "@/features/ai-agent/session";
 
 const RECENT_LIMIT = 24;
 
@@ -205,6 +208,15 @@ export function HomeView() {
                   ) : null}
                   <button
                     type="button"
+                    aria-label={`Ask the assistant about ${currentFolder.name}`}
+                    onClick={() => openAgent({ kind: "folder", id: currentFolder.id })}
+                    className="flex h-11 items-center gap-1.5 rounded-md px-2.5 text-xs text-muted hover:bg-elevated hover:text-fg"
+                  >
+                    <Sparkles className="size-4" aria-hidden="true" />
+                    Assistant
+                  </button>
+                  <button
+                    type="button"
                     aria-label={`More actions for ${currentFolder.name}`}
                     onClick={() => setFolderEdit({ id: currentFolder.id })}
                     className="flex size-11 items-center justify-center rounded-md text-muted hover:bg-elevated hover:text-fg"
@@ -305,6 +317,7 @@ export function HomeView() {
       />
       {creating ? <CreateSheet onClose={() => setCreating(false)} /> : null}
       {actionsFor ? <ProjectActions projectId={actionsFor} onClose={() => setActionsFor(null)} onNewFolder={() => setFolderEdit({ id: null })} /> : null}
+      <AgentPanel />
       {folderEdit ? <FolderDialog folderId={folderEdit.id} onClose={() => setFolderEdit(null)} /> : null}
     </div>
   );
@@ -698,6 +711,10 @@ function ProjectActions({ projectId, onClose, onNewFolder }: { projectId: string
             onClose();
           }} />
           <SheetItem icon={<RotateCcw className="size-4" />} label="Version history" onClick={() => setView("history")} />
+          <SheetItem icon={<Sparkles className="size-4" />} label="Ask the assistant" onClick={() => {
+            onClose();
+            openAgent({ kind: "design", id: project.id });
+          }} />
           <div className="mx-3 my-1 h-px bg-line" />
           <SheetItem icon={<Trash2 className="size-4" />} label="Delete" danger onClick={() => setView("delete")} />
         </div>

@@ -29,3 +29,4 @@ npm run build:apk      # the Android app (needs the Android SDK and Java 21)
 | `npm run ducky:check -- file.ducky` | Checks a `.ducky` or post file. [docs/ducky-format.md](docs/ducky-format.md) |
 | `npm run post -- post.json` | Kardano post slides as PNG and `.ducky`. [docs/posts.md](docs/posts.md) |
 | `npm run ai:image` | AI pictures that fit a design. [docs/ai-image.md](docs/ai-image.md) |
+| Assistant button | An AI assistant that works on one project. [docs/ai-assistant.md](docs/ai-assistant.md) |

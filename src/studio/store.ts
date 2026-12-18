@@ -81,6 +81,10 @@ type StudioState = {
   listVersions: (id: string) => Promise<Version[]>;
   /** Puts an earlier copy back; the current one is kept as a version first, so this can be undone too. */
   restoreVersion: (version: Version) => Promise<void>;
+  /** Keeps the stored copy of each design as a version, e.g. before the assistant changes it. */
+  keepVersions: (ids: string[], source: VersionSource) => Promise<void>;
+  /** Saves a design made or changed outside the editor; one without a thumbnail gets one drawn. */
+  putDesign: (doc: DesignDoc | ProjectRecord) => Promise<void>;
   flush: () => Promise<void>;
   undo: () => void;
   redo: () => void;
@@ -312,7 +316,7 @@ function mergeProjects(fromDb: ProjectRecord[], memory: ProjectRecord[]): Projec
 }
 
 /** Pictures from files and links larger than uploads are scaled down; others, SVG and GIF stay as they are. */
-async function shrinkPicture(src: string): Promise<string> {
+export async function shrinkPicture(src: string): Promise<string> {
   if (/^data:image\/(svg|gif)/i.test(src)) return src;
   const image = new Image();
   image.src = src;
@@ -768,6 +772,16 @@ export const useStudio = create<StudioState>((set, get) => {
       const restored = get().projects.find((item) => item.id === current.id);
       if (restored && get().doc?.id === current.id) set({ doc: cloneDoc(strip(restored)), past: [], future: [], selectedId: null });
       get().showToast("Earlier version restored. The one before it is in Version history.");
+    },
+
+    keepVersions: async (ids, source) => {
+      for (const id of ids) await keepVersion(id, source);
+    },
+
+    putDesign: async (doc) => {
+      if (get().doc?.id === doc.id) get().closeEditor();
+      if ("thumb" in doc && doc.thumb) await saveRecord(doc);
+      else await persist(strip(doc as ProjectRecord));
     },
 
     flush: async () => {
