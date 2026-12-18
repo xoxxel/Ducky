@@ -29,6 +29,8 @@ type Message =
 export type PlanItem = { text: string; detail?: string };
 /** Changes waiting for the user's OK. */
 export type Pending = { items: PlanItem[]; pictures: number };
+/** What the assistant is doing right now, shown as a quiet status line. `shape` is a picture's width over height. */
+export type Activity = { kind: "thinking" | "working" | "picture"; text: string; since: number; shape?: number };
 export type Decision = { kind: "apply" | "apply-without-pictures" | "cancel"; note?: string };
 
 /** What the last run changed, to put back. */
@@ -47,6 +49,7 @@ type AgentState = {
   undo: Undo | null;
   /** The plan the user hasn't approved yet. */
   pending: Pending | null;
+  activity: Activity | null;
 };
 
 export const useAgent = create<AgentState>(() => ({
@@ -59,6 +62,7 @@ export const useAgent = create<AgentState>(() => ({
   configured: true,
   undo: null,
   pending: null,
+  activity: null,
 }));
 
 let controller: AbortController | null = null;
@@ -94,7 +98,7 @@ export function openAgent(scope: Scope) {
   if (current?.kind !== scope.kind || current.id !== scope.id) {
     controller?.abort();
     decide = null;
-    useAgent.setState({ topic: scope, lines: [], messages: [], busy: false, undo: null, pending: null });
+    useAgent.setState({ topic: scope, lines: [], messages: [], busy: false, undo: null, pending: null, activity: null });
   }
   useAgent.setState({ scope, needsPasscode: !readPasscode() });
   void fetch(API)
@@ -197,6 +201,7 @@ async function slidePicture(run: Run, slide: SlideInput, laid: Record<string, un
     return null;
   }
   run.pictures += 1;
+  doing("picture", `Making the picture for slide ${number}`, area.w / area.h);
   const template = slide.template as keyof typeof DEFAULT_THEME;
   const theme = (slide.theme && slide.theme in THEMES ? slide.theme : (DEFAULT_THEME[template] ?? "orange")) as Theme;
   const colors = THEMES[theme];
@@ -222,6 +227,7 @@ async function slidePicture(run: Run, slide: SlideInput, laid: Record<string, un
       run.passcode,
       run.signal,
     );
+    doing("working", `Fitting the picture into slide ${number}`);
     const { src } = await cropPicture(blob, wanted, cutout ? null : colors.base);
     return { src: await shrinkPicture(src), subject: WHOLE };
   } catch (error) {
@@ -256,6 +262,7 @@ async function writePost(run: Run, slides: Record<string, unknown>[]): Promise<s
     else delete slide.image;
     if (Array.isArray(slide.sides)) for (const side of slide.sides as Record<string, unknown>[]) delete side.image;
   }
+  doing("working", `Laying out ${raw.length} slides`);
   const { post, problems } = checkPost({ title: scopeName(run.scope), slides: raw }, scopeName(run.scope));
   const { makePost } = await import("@/studio/kardano/make");
   const made = await makePost({ ...post, id: folderId });
@@ -313,6 +320,8 @@ function check(scope: Scope, call: ToolCall): Checked {
 }
 
 const generated = (slides: { image?: { url?: string; generate?: string } }[]) => slides.filter((slide) => slide.image?.generate?.trim()).length;
+
+const WORKING: Record<ToolName, string> = { rename_project: "Renaming the project", rename_design: "Renaming a design", edit_text: "Changing the text", write_post: "Writing the slides" };
 
 const PICTURE_LABEL: Record<PictureBackground, string> = { slide: "Picture on the slide’s color", scene: "Picture in a setting", none: "Cut-out picture" };
 
@@ -406,6 +415,8 @@ async function carryOut(run: Run, name: ToolName, args: Record<string, unknown>)
 /** A name inside an English line, kept in its own direction (Persian titles would otherwise jumble the quotes). */
 const named = (text: string) => `“\u2068${text}\u2069”`;
 
+const doing = (kind: Activity["kind"], text: string, shape?: number) => useAgent.setState({ activity: { kind, text, since: Date.now(), shape } });
+
 const say = (line: Line) => useAgent.setState((state) => ({ lines: [...state.lines, line] }));
 
 async function ask(messages: Message[], passcode: string, signal: AbortSignal): Promise<{ message: Message & { role: "assistant" }; finish: string }> {
@@ -455,7 +466,9 @@ export async function sendToAgent(text: string, passcodeTyped?: string) {
         say({ kind: "error", text: "The assistant stopped after too many steps. What it did so far is kept, and can be undone." });
         break;
       }
+      doing("thinking", step === 0 ? "Thinking" : "Checking the result");
       const { message, finish } = await ask(messages, passcode, run.signal);
+      useAgent.setState({ activity: null });
       messages = [...messages, message];
       // With tool calls this is what the model understood, for the user to check before approving.
       if (message.content?.trim()) say({ kind: "assistant", text: message.content.trim() });
@@ -479,6 +492,7 @@ export async function sendToAgent(text: string, passcodeTyped?: string) {
           continue;
         }
         const strip = decision.kind === "apply-without-pictures" && Array.isArray(checked.args.slides) && generated(checked.args.slides as { image?: { generate?: string } }[]) > 0;
+        doing("working", WORKING[checked.name]);
         const { result, line } = await carryOut(run, checked.name, strip ? withoutPictures(checked.args) : checked.args);
         if (line) say({ kind: "action", text: line });
         const note = strip ? "The user chose to apply this without pictures, so as they wanted no picture was made and no slide has a new picture. " : "";
@@ -495,7 +509,7 @@ export async function sendToAgent(text: string, passcodeTyped?: string) {
     const plain = kept.map((message, index) => (message.role === "user" && index === history.length ? { role: "user" as const, content: request } : message));
     const changedSomething = run.undo.changed.length + run.undo.added.length + run.undo.removed.length > 0 || run.undo.folderName !== null;
     decide = null;
-    useAgent.setState((current) => ({ busy: false, pending: null, messages: plain, undo: changedSomething ? run.undo : current.undo }));
+    useAgent.setState((current) => ({ busy: false, pending: null, activity: null, messages: plain, undo: changedSomething ? run.undo : current.undo }));
     controller = null;
   }
 }

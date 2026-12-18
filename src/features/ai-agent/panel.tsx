@@ -1,7 +1,10 @@
 /** The assistant's conversation about one project or one design. */
-import { ArrowUp, Check, CircleHelp, ImageOff, LoaderCircle, RotateCcw, Sparkles, Square, X } from "lucide-react";
+import { ArrowUp, Check, CircleHelp, ImageOff, RotateCcw, Sparkles, Square, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { answerPlan, closeAgent, replyToPlan, scopeName, sendToAgent, stopAgent, undoAgent, useAgent, type Pending } from "./session";
+import { Elapsed } from "@/features/ai-image/elapsed";
+import { answerPlan, closeAgent, replyToPlan, scopeName, sendToAgent, stopAgent, undoAgent, useAgent, type Activity, type Pending } from "./session";
+import "@/features/ai-image/stage.css";
+import "./agent.css";
 import { useStudio } from "@/studio/store";
 
 const IDEAS = {
@@ -10,7 +13,7 @@ const IDEAS = {
 };
 
 export function AgentPanel() {
-  const { scope, lines, busy, needsPasscode, configured, undo, pending } = useAgent();
+  const { scope, lines, busy, needsPasscode, configured, undo, pending, activity } = useAgent();
   useStudio((state) => state.projects);
   const [text, setText] = useState("");
   const [passcode, setPasscode] = useState("");
@@ -18,7 +21,7 @@ export function AgentPanel() {
 
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight, behavior: "smooth" });
-  }, [lines.length, busy, pending]);
+  }, [lines.length, busy, pending, activity?.kind]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") closeAgent();
@@ -81,7 +84,7 @@ export function AgentPanel() {
           ) : (
             <ol className="flex flex-col gap-2.5">
               {lines.map((line, index) => (
-                <li key={index} className={line.kind === "user" ? "flex justify-end" : "flex"}>
+                <li key={index} className={`agent-in ${line.kind === "user" ? "flex justify-end" : "flex"}`}>
                   {line.kind === "user" ? (
                     <p dir="auto" className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-elevated px-3.5 py-2 text-sm text-fg">
                       {line.text}
@@ -99,14 +102,13 @@ export function AgentPanel() {
                 </li>
               ))}
               {pending ? (
-                <li>
+                <li className="agent-in">
                   <PlanCard pending={pending} />
                 </li>
               ) : null}
               {working ? (
-                <li className="flex items-center gap-2 text-xs text-faint">
-                  <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
-                  Working…
+                <li key={activity?.kind ?? "busy"} className="agent-in">
+                  <Status activity={activity} />
                 </li>
               ) : null}
             </ol>
@@ -223,6 +225,42 @@ function PlanCard({ pending }: { pending: Pending }) {
         </button>
       </div>
       <p className="text-[11px] text-faint">Or write below what to do instead.</p>
+    </div>
+  );
+}
+
+/** What the assistant is doing, in a few quiet words; a picture being made shows its frame. */
+function Status({ activity }: { activity: Activity | null }) {
+  const text = activity?.text ?? "Working";
+  if (activity?.kind === "picture") {
+    const shape = Math.min(2.4, Math.max(0.5, activity.shape ?? 1.5));
+    return (
+      <div className="flex items-center gap-3" role="status">
+        <div className="agent-tile h-14 shrink-0" style={{ width: Math.round(56 * shape) }} aria-hidden="true">
+          <div className="ai-dots" />
+          <div className="ai-sheen" />
+        </div>
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <span className="agent-shimmer text-xs">{text}</span>
+          <span className="text-[11px] text-faint">
+            <Elapsed since={activity.since} />
+          </span>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="flex items-center gap-2 py-1" role="status">
+      {activity?.kind === "thinking" ? (
+        <span className="agent-dots" aria-hidden="true">
+          <span />
+          <span />
+          <span />
+        </span>
+      ) : (
+        <Sparkles className="ai-sparkle size-3.5 text-accent" aria-hidden="true" />
+      )}
+      <span className="agent-shimmer text-xs">{text}</span>
     </div>
   );
 }
