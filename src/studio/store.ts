@@ -13,6 +13,7 @@ import {
 } from "@/studio/device-files";
 import { dataUrlToBytes, unpackDucky } from "@/studio/ducky-file";
 import { fetchImage } from "@/studio/fetch-image";
+import { checkPost, isPostFile } from "@/studio/kardano/post-file";
 import { idbAll, idbDelete, idbPut } from "@/studio/idb";
 import { isLight, uid } from "@/studio/palette";
 import { fontFaces, groupLayout, measure, renderThumb } from "@/studio/render";
@@ -668,6 +669,22 @@ export const useStudio = create<StudioState>((set, get) => {
         get().showToast(error instanceof Error ? error.message : "That isn’t a Ducky file.");
         return;
       }
+      // A post file holds only content: lay its slides out with the templates, into one folder.
+      let laidOut: string[] | null = null;
+      if (unpacked && isPostFile(unpacked.raw)) {
+        try {
+          const name = file instanceof File ? file.name.replace(/\.[^.]+$/, "") : undefined;
+          const { post, problems } = checkPost(unpacked.raw, name);
+          if (post.slides.length > 1) get().showToast(`Laying out ${post.slides.length} slides…`);
+          const { makePost } = await import("@/studio/kardano/make");
+          const made = await makePost(post);
+          laidOut = [...problems, ...made.problems];
+          unpacked.raw = { app: "ducky", version: 1, folders: made.folders, projects: made.projects };
+        } catch (error) {
+          get().showToast(error instanceof Error ? error.message : "That post file couldn’t be read.");
+          return;
+        }
+      }
       const parsed = unpacked ? parseDucky(unpacked.raw) : null;
       if (!unpacked || !parsed) {
         get().showToast("That isn’t a Ducky file.");
@@ -688,12 +705,16 @@ export const useStudio = create<StudioState>((set, get) => {
       }
       const plural = (count: number, word = "design") => `${count} ${word}${count === 1 ? "" : "s"}`;
       if (parsed.problems.length) console.warn("Ducky import:", parsed.problems);
+      if (laidOut?.length) console.warn("Ducky import: slides that need a look", laidOut);
       if (unpacked.missing.length) console.warn("Ducky import: pictures not found", unpacked.missing);
-      const missing = unpacked.missing.length ? ` ${plural(unpacked.missing.length, "picture")} couldn’t be loaded and left an empty frame.` : "";
+      const lost = laidOut === null ? "left an empty frame" : "so those slides have no picture";
+      const missing = unpacked.missing.length ? ` ${plural(unpacked.missing.length, "picture")} couldn’t be loaded, ${lost}.` : "";
       if (parsed.refused) {
         get().showToast(`${added ? `Imported ${plural(added)}. ` : ""}Couldn’t read ${plural(parsed.refused)}.${missing}`);
       } else if (added) {
-        get().showToast(`Imported ${plural(added)}${parsed.problems.length ? ", but some parts weren’t valid and were fixed or left out" : ""}.${missing}`);
+        const fixed = parsed.problems.length ? ", but some parts weren’t valid and were fixed or left out" : "";
+        const look = laidOut?.length ? ` ${plural(new Set(laidOut.map((problem) => problem.split(":")[0])).size, "slide")} may need a look.` : "";
+        get().showToast(`Imported ${plural(added)}${fixed}.${missing}${look}`);
       } else {
         get().showToast("Those designs are already here.");
       }

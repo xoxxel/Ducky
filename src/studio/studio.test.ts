@@ -5,6 +5,7 @@ import { contentBounds, coversCanvas, isEmptySlot, placeInside, tuckBehind, type
 import { checkDesign } from "./check.ts";
 import { assetPath, assetPathsOf, packDesigns, unpackDucky, withAssetPaths, withPictures } from "./ducky-file.ts";
 import { readZip, writeZip } from "./zip.ts";
+import { checkPost, isPostFile } from "./kardano/post-file.ts";
 import { clampPan, fitBounds, type View } from "./geometry.ts";
 import { iconDataUrl, imageSources, paintedSource } from "./images.ts";
 import { placePhoto } from "./kardano/place.ts";
@@ -276,4 +277,41 @@ test("links are downloaded; a picture that can't be read leaves a frame of the s
 test("a design without an id gets one", () => {
   const { doc } = checkDesign({ width: 100, height: 100, layers: [] });
   assert.ok(doc && doc.id.length > 0);
+});
+
+/* ---------- post files ---------- */
+
+test("a post file's pictures are read, and a slide whose picture fails is laid out without it", async () => {
+  const raw = {
+    title: "Battery",
+    slides: [
+      { template: "cover", title: "Cover", image: "https://x.test/ok.jpg" },
+      { template: "content", title: "Two", image: { url: "https://x.test/bad.jpg", subject: [0.1, 0.2, 0.8, 0.9] } },
+      { template: "compare", title: "Three", sides: [{ title: "A", points: ["a"], image: { file: "assets/a.png", subject: [0, 0, 1, 1] } }, { title: "B", points: ["b"] }] },
+    ],
+  };
+  const zip = writeZip([{ name: "post.json", data: encode(raw) }, { name: "assets/a.png", data: Buffer.from(PNG.split(",")[1]!, "base64") }]);
+  const unpacked = await unpackDucky(zip, { fetchImage: async (url) => (url.endsWith("ok.jpg") ? PNG : Promise.reject(new Error("404"))) });
+  assert.deepEqual(unpacked!.missing, ["https://x.test/bad.jpg"]);
+  const { post, problems } = checkPost(unpacked!.raw, "file");
+  assert.deepEqual(problems, []);
+  assert.equal(post.title, "Battery");
+  assert.deepEqual(post.slides[0]!.image, { src: PNG, subject: undefined });
+  assert.equal(post.slides[1]!.image, undefined);
+  assert.deepEqual(post.slides[2]!.sides![0].image, { src: PNG, subject: [0, 0, 1, 1] });
+});
+
+test("a post file that can't be laid out says which slide is wrong", () => {
+  assert.throws(() => checkPost({ slides: [] }), /no slides/);
+  assert.throws(() => checkPost({ slides: [{ template: "cover", title: "A" }, { template: "poster", title: "B" }] }), /Slide 2: "template"/);
+  assert.throws(() => checkPost({ slides: [{ template: "content" }] }), /Slide 1: a title/);
+  assert.throws(() => checkPost({ slides: [{ template: "compare", title: "A", sides: [] }] }), /two sides/);
+  const { post, problems } = checkPost({ slides: [{ template: "end", title: "  Bye ", theme: "neon", points: ["", "x"] }] }, "fallback");
+  const long = checkPost({ slides: [{ template: "content", title: "T", body: "word ".repeat(200) }] });
+  assert.ok(long.post.slides[0]!.body!.endsWith("word…"));
+  assert.match(long.problems[0]!, /Slide 1: some text was too long/);
+  assert.equal(post.title, "fallback");
+  assert.deepEqual(post.slides[0], { template: "end", title: "Bye", points: ["x"] });
+  assert.equal(problems.length, 1);
+  assert.equal(isPostFile({ projects: [] }), false);
 });

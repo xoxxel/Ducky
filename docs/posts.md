@@ -1,23 +1,49 @@
-# Making posts
+# Post files
 
-`npm run post -- post.json --out folder` fills Kardano's templates and writes one PNG per slide
-(1080 px wide, the size Instagram keeps; `--scale 2` for twice that) and one `.ducky` file. Import that file in the app to edit the
-slides; they arrive together in one folder. Needs `npm install` and Chromium (`npx playwright install chromium`,
-or `CHROMIUM_PATH`).
+A post file holds the **content** of a carousel or a reel cover: titles, text, points and pictures.
+It holds no positions or sizes. Ducky lays every slide out with Kardano's templates:
+- It measures the text with the real fonts.
+- It makes text that is too long smaller.
+- It keeps text off the subject of the photo.
+- It puts all the slides in **one folder**, in order.
 
-Exit code 2 means a slide needs attention. The message says which one, e.g. its text doesn't fit.
+This is the best way for a person or an AI model to make a post that comes out clean.
+
+- **In the app:** on Ducky's home screen, choose **Import** and pick the file (`.json` or `.ducky`).
+- **On a computer:** `npm run post -- post.json --out folder` writes one PNG per slide, plus a
+  `.ducky` file of the same slides.
+- **Check a file:** `npm run ducky:check -- post.json --links`.
+
+## For AI models
+
+Write one JSON object: `title` and a list of `slides`. Follow these rules:
+
+- **One post, one file.** All slides of a carousel go in one file. They arrive together in a
+  folder named after `title`, so keep `title` short (40 characters at most).
+- **Content only.** Never add positions, sizes, colors or fonts. The templates set them all.
+- **Short text.** A title of 3–7 words. A body of 1–2 sentences, or up to 5 points of a few words
+  each. Text that is far too long is cut, and the toast reports it.
+- **Pictures.** Give a direct link to a real photo file (`.jpg`, `.png` or `.webp`), not to a web
+  page. Use only a link you found and opened. When you aren't sure a link exists, leave `image`
+  out: the slide is laid out without a picture and still looks finished. A link that fails is
+  skipped the same way.
+- **A usual carousel:** a `cover`, 3–7 `content` slides numbered `01`, `02`…, and an `end`.
+- Write the text in the post's language. Persian works as is.
 
 ```json
 {
-  "title": "نشونه های جنس تقلبی",
+  "title": "۵ نشونهٔ باتری رو به موت",
   "slides": [
-    { "template": "cover", "title": "بپا بهت نندازن!", "subtitle": "نشونه های تشخیص جنس تقلبی",
-      "image": { "file": "box.jpg", "subject": [0.24, 0.47, 0.74, 0.93] } },
-    { "template": "content", "number": "01", "title": "شماره قطعه", "points": ["مخدوش یا ناقص"] },
-    { "template": "end", "title": "اصلش پیش ماست", "cta": "خرید قطعه اصل" }
+    { "template": "cover", "title": "۵ نشونه که باتری ماشینت داره تموم میشه", "subtitle": "قبل از اینکه وسط راه بمونی",
+      "image": { "url": "https://upload.wikimedia.org/…/engine.jpg", "subject": [0.2, 0.3, 0.8, 0.9] } },
+    { "template": "content", "number": "01", "title": "استارت سنگین و کند", "body": "اگه موتور دیر روشن میشه، باتری ضعیفه." },
+    { "template": "content", "number": "02", "title": "چراغ باتری روی داشبورد", "heading": "اگه روشن شد", "points": ["باتری رو تست کن", "دینام رو چک کن"] },
+    { "template": "end", "title": "یکی از این نشونه‌ها رو داری؟", "cta": "ذخیره کن و بفرست" }
   ]
 }
 ```
+
+A full example: [examples/post.json](examples/post.json).
 
 ## Templates
 
@@ -29,22 +55,32 @@ Exit code 2 means a slide needs attention. The message says which one, e.g. its 
 | `compare` | Two sides; the first is on the right | `subtitle`, `sides: [{ title, points, mark: "check" \| "cross", image }, …]` |
 | `end` | Last slide | `subtitle`, `body`, `cta` |
 
-All fields except `title` (and `sides` for `compare`) are optional. `theme` is `orange`, `dark` or
-`light`; the default is orange for `reel`, `cover` and `end`, dark for `content`, light for `compare`.
-Slides are 1080 × 1350 (4:5) and reel covers 1080 × 1920 (9:16). Text, logo and arrows stay inside the
-3:4 area that the profile grid shows. Instagram draws the carousel dots itself, so slides have none.
+- **Required fields:** only `title`, plus `sides` for `compare`.
+- **`theme`:** `orange`, `dark` or `light`. Without one, `reel`, `cover` and `end` are orange,
+  `content` is dark and `compare` is light.
+- **Sizes:** slides are 1080 × 1350 (4:5) and reel covers 1080 × 1920 (9:16).
+- **Safe area:** text, logo and arrows stay inside the 3:4 area that the profile grid shows.
+- **No carousel dots:** Instagram draws them itself.
 
 ## Pictures
 
-`image` is a path relative to the post file, or `{ "file", "subject" }`. `subject` is the part of the
-photo that text must never cover: `[left, top, right, bottom]` as fractions of the photo. Look at the
-photo and set it; the default is the middle 80%.
+`image` is one of these:
+- a link,
+- a path (relative to the post file, or inside a zip next to it),
+- an object `{ "url" | "file", "subject" }`.
 
-- Text gets the top of the slide, the subject gets the space below it. Text that is too long is made
-  smaller, to 72% at most, and then reported.
-- The photo's edges are blended into the background, so it doesn't need to have the slide's shape.
-- A cut-out, or a photo on a plain background that suits the theme, is fitted whole above the logo.
-- Use a theme that matches the photo's background.
+Use pictures with these rules:
+- **`subject`:** the part of the photo that text must never cover, written as
+  `[left, top, right, bottom]` in fractions of the photo. The default is the middle 80%.
+- **Fit:** text gets the top of the slide and the photo gets the space below it. The photo's edges
+  are blended into the background, so it doesn't need the slide's shape.
+- **Cut-outs:** a cut-out, or a photo on a plain background, is fitted whole above the logo.
+- **Theme:** use a theme that matches the photo's background.
+
+To send real picture files instead of links, zip the post file together with the pictures and
+import the zip.
+
+## Templates in the app
 
 The templates in the app come from `docs/post-templates.json`. After changing that file or
 `src/studio/kardano/posts.ts`, run `npm run post:templates`.

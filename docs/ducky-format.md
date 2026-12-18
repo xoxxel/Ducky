@@ -6,6 +6,10 @@ person **or an AI model** can make one from scratch. The exact shape is also in
 [`ducky.schema.json`](../public/ducky.schema.json), and `npm run ducky:check -- file.ducky` checks a file
 with the same rules the app uses.
 
+> **Making a carousel or a post with several slides? Write a post file instead**
+> ([posts.md](posts.md)): you give only the text and pictures, and Ducky lays every slide out with
+> its templates, in one folder. Write a `.ducky` file by hand only for a design no template fits.
+
 To open a file: **Import** on Ducky's home screen. Designs that are already there are only replaced
 by a newer copy (same `id`, later `updatedAt`).
 
@@ -71,8 +75,13 @@ Wherever a picture goes (`src` of an image layer, `background.image`) you can wr
 }
 ```
 
-A file may also be a single design on its own (the object inside `projects`). `folders` is
-optional; a design whose `folderId` isn't in the file goes to the top level.
+A file may also be a single design on its own (the object inside `projects`). A design whose
+`folderId` isn't in the file goes to the top level.
+
+**One piece of work, one folder.** When a file has more than one design, put them all in one
+folder named after the work: a 7-slide carousel is one folder with 7 designs, never 7 loose
+designs. Name the designs `01 …`, `02 …` in slide order. Several separate pieces of work in one
+file each get their own folder.
 
 ## Designs
 
@@ -194,6 +203,10 @@ A block stacks its items like a flex box and moves them together. Items inside d
 
 ## Tips for good designs
 
+- Keep it simple: a few layers placed on a clear grid look better than many. Use the same margins,
+  fonts, sizes and positions on every slide of a set.
+- Nothing overlaps unless it is meant to (text on a photo); make sure long text can't run into the
+  next layer: give it a `maxWidth` and leave room below it.
 - Keep important text 64 px or more away from the edges; Instagram crops portrait posts to 3:4 in
   the profile grid, so keep it inside the middle 1080 × 1440 of a 1080 × 1920 story, or the middle
   1013 × 1350 of a portrait post.

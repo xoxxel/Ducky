@@ -38,14 +38,22 @@ function fail(message) {
   process.exit(1);
 }
 
-function readPhoto(image, where) {
+async function readPhoto(image, where) {
   if (!image) return undefined;
   const raw = typeof image === "string" ? { file: image } : image;
-  const file = resolve(dirname(input), raw.file ?? "");
-  const mime = MIME[extname(file).toLowerCase()];
-  if (!raw.file || !existsSync(file)) fail(`${where}: picture not found: ${raw.file}`);
-  if (!mime) fail(`${where}: use a PNG, JPEG or WebP picture.`);
+  const ref = raw.url ?? raw.src ?? raw.file;
   const box = raw.subject;
+  if (/^https:\/\//i.test(ref ?? "")) {
+    // A link: downloaded here, as the app does on import.
+    const response = await fetch(ref, { redirect: "follow", signal: AbortSignal.timeout(20_000) }).catch(() => null);
+    const type = response?.headers.get("content-type")?.split(";")[0]?.trim() ?? "";
+    if (!response?.ok || !/^image\/(png|jpeg|webp)$/.test(type)) fail(`${where}: the picture link couldn't be downloaded: ${ref}`);
+    return { src: `data:${type};base64,${Buffer.from(await response.arrayBuffer()).toString("base64")}`, subject: box };
+  }
+  const file = resolve(dirname(input), ref ?? "");
+  const mime = MIME[extname(file).toLowerCase()];
+  if (!ref || !existsSync(file)) fail(`${where}: picture not found: ${ref}`);
+  if (!mime) fail(`${where}: use a PNG, JPEG or WebP picture.`);
   if (box && !(Array.isArray(box) && box.length === 4 && box.every((n) => n >= 0 && n <= 1) && box[0] < box[2] && box[1] < box[3])) {
     fail(`${where}: "subject" must be [left, top, right, bottom] between 0 and 1.`);
   }
@@ -53,7 +61,7 @@ function readPhoto(image, where) {
 }
 
 if (slides.length === 0) fail("The post has no slides.");
-const ready = slides.map((slide, index) => {
+const ready = await Promise.all(slides.map(async (slide, index) => {
   const where = `Slide ${index + 1}`;
   if (!TEMPLATES.includes(slide.template)) fail(`${where}: template must be one of ${TEMPLATES.join(", ")}.`);
   if (slide.theme && !THEMES.includes(slide.theme)) fail(`${where}: theme must be one of ${THEMES.join(", ")}.`);
@@ -61,10 +69,10 @@ const ready = slides.map((slide, index) => {
   if (slide.template === "compare" && slide.sides?.length !== 2) fail(`${where}: "compare" needs two sides.`);
   return {
     ...slide,
-    image: readPhoto(slide.image, where),
-    sides: slide.sides?.map((side) => ({ ...side, image: readPhoto(side.image, where) })),
+    image: await readPhoto(slide.image, where),
+    sides: slide.sides && (await Promise.all(slide.sides.map(async (side) => ({ ...side, image: await readPhoto(side.image, where) })))),
   };
-});
+}));
 
 const fontFaces = readFileSync(join(root, "src/styles.css"), "utf8").match(/@font-face\s*{[^}]*}/g).join("\n");
 const server = await createServer({

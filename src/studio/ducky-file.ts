@@ -6,6 +6,7 @@
  *
  * Relative `.ts` imports let `node --test` and `npm run ducky:check` load this file.
  */
+import { isPostFile, postPictures } from "./kardano/post-file.ts";
 import { isZip, readZip, writeZip } from "./zip.ts";
 import type { Folder, ProjectRecord } from "./types.ts";
 
@@ -323,7 +324,11 @@ export async function unpackDucky(input: Uint8Array, readers: PictureReaders = {
   }
 
   const slots: Slot[] = [];
-  for (const design of designsOf(raw)) slotsOfDesign(design, slots);
+  if (isPostFile(raw)) {
+    for (const picture of postPictures(raw)) slots.push({ value: picture.value, set: picture.set, fail: picture.drop });
+  } else {
+    for (const design of designsOf(raw)) slotsOfDesign(design, slots);
+  }
 
   const results = new Map<string, Promise<string | null>>();
   let downloaded = 0;
