@@ -13,6 +13,7 @@ import {
   FolderPlus,
   HardDrive,
   History,
+  Image as ImageIcon,
   LayoutGrid,
   MoreHorizontal,
   Plus,
@@ -516,13 +517,23 @@ function TabButton({ icon, label, active, onClick }: { icon: ReactNode; label: s
   );
 }
 
+/** The folder's cover design, when it has one that is still in the folder and has a picture. */
+function coverOf(folder: Folder, projects: ProjectRecord[]): ProjectRecord | null {
+  return (folder.coverId && projects.find((project) => project.id === folder.coverId && project.folderId === folder.id && project.thumb)) || null;
+}
+
 function FolderCard({ folder, projects, onMore }: { folder: Folder; projects: ProjectRecord[]; onMore: () => void }) {
   const thumbs = projects.filter((project) => project.thumb).slice(0, 3);
+  const cover = coverOf(folder, projects);
   return (
     <li className="relative min-w-0 rounded-xl bg-surface ring-1 ring-inset ring-line transition-colors hover:bg-elevated">
       <button type="button" onClick={() => useStudio.getState().setFolder(folder.id)} className="block w-full rounded-xl p-3 text-left">
         <span className="flex h-16 items-center gap-1.5" aria-hidden="true">
-          {thumbs.length ? (
+          {cover ? (
+            <span className="flex h-full w-full overflow-hidden rounded-md bg-stage">
+              <img src={cover.thumb} alt="" className="h-full w-full object-cover" />
+            </span>
+          ) : thumbs.length ? (
             thumbs.map((project) => (
               <span key={project.id} className="flex h-full w-1/3 items-center justify-center overflow-hidden rounded-md bg-stage">
                 <img src={project.thumb} alt="" className="max-h-full max-w-full" />
@@ -655,6 +666,8 @@ function ProjectActions({ projectId, onClose, onNewFolder }: { projectId: string
   const [view, setView] = useState<"main" | "move" | "delete" | "history">("main");
   if (!project) return null;
   const store = useStudio.getState;
+  const folder = folders.find((item) => item.id === project.folderId) ?? null;
+  const isCover = !!folder && folder.coverId === project.id;
 
   function saveTitle() {
     if (title.trim() && title.trim() !== project!.title) void store().renameProject(project!.id, title);
@@ -700,6 +713,18 @@ function ProjectActions({ projectId, onClose, onNewFolder }: { projectId: string
             trailing={<span className="max-w-32 truncate text-xs text-faint">{folders.find((folder) => folder.id === project.folderId)?.name ?? "None"}</span>}
             onClick={() => setView("move")}
           />
+          {folder ? (
+            <SheetItem
+              icon={<ImageIcon className="size-4" />}
+              label={isCover ? "Folder cover" : "Use as folder cover"}
+              trailing={isCover ? <Check className="size-4 text-accent" /> : null}
+              onClick={() => {
+                store().setFolderCover(folder.id, isCover ? null : project.id);
+                store().showToast(isCover ? `“${folder.name}” shows its first designs again` : `Cover of “${folder.name}” set`);
+                onClose();
+              }}
+            />
+          ) : null}
           <SheetItem icon={<Copy className="size-4" />} label="Duplicate" onClick={() => {
             void store().duplicateProject(project.id);
             onClose();
@@ -820,6 +845,7 @@ function VersionList({ projectId, onBack, onRestored }: { projectId: string; onB
 function FolderDialog({ folderId, onClose }: { folderId: string | null; onClose: () => void }) {
   const folder = useStudio((state) => state.folders.find((item) => item.id === folderId) ?? null);
   const count = useStudio((state) => state.projects.filter((item) => folderId && item.folderId === folderId).length);
+  const projects = useStudio((state) => state.projects);
   const [name, setName] = useState(folder?.name ?? "");
   const [confirming, setConfirming] = useState(false);
   const clean = name.trim();
@@ -847,6 +873,7 @@ function FolderDialog({ folderId, onClose }: { folderId: string | null; onClose:
         <button type="submit" disabled={!clean} className="h-12 rounded-xl bg-fg text-sm font-semibold text-bg disabled:opacity-40">
           {folder ? "Save name" : "Create folder"}
         </button>
+        {folder && count ? <CoverPicker folder={folder} projects={inSlideOrder(projects.filter((item) => item.folderId === folder.id))} /> : null}
         {folder && count ? (
           <button
             type="button"
@@ -883,6 +910,43 @@ function FolderDialog({ folderId, onClose }: { folderId: string | null; onClose:
         ) : null}
       </form>
     </Sheet>
+  );
+}
+
+/** The folder's cover: "Auto" (the first designs side by side, as before) or one of its designs. */
+function CoverPicker({ folder, projects }: { folder: Folder; projects: ProjectRecord[] }) {
+  const chosen = coverOf(folder, projects)?.id ?? null;
+  const tile = "flex h-20 w-16 shrink-0 snap-start items-center justify-center overflow-hidden rounded-lg bg-stage ring-inset transition-shadow";
+  const ring = (on: boolean) => (on ? "ring-2 ring-accent" : "ring-1 ring-line hover:ring-line-strong");
+  const pick = (id: string | null) => useStudio.getState().setFolderCover(folder.id, id);
+  const autoThumbs = projects.filter((project) => project.thumb).slice(0, 3);
+  return (
+    <div className="flex flex-col gap-2 rounded-xl bg-bg p-3 ring-1 ring-inset ring-line">
+      <span className="text-xs font-medium text-muted">Cover</span>
+      <div role="radiogroup" aria-label="Folder cover" className="-mx-1 flex snap-x gap-2 overflow-x-auto px-1 pb-1">
+        <button type="button" role="radio" aria-checked={!chosen} aria-label="Auto: the first designs" onClick={() => pick(null)} className={`${tile} ${ring(!chosen)} flex-col gap-1`}>
+          <span className="flex h-9 items-center gap-0.5 px-1" aria-hidden="true">
+            {autoThumbs.length ? autoThumbs.map((project) => <img key={project.id} src={project.thumb} alt="" className="max-h-full w-1/3 object-contain" />) : <FolderIcon className="size-5 text-faint" />}
+          </span>
+          <span className="text-[10px] text-faint">Auto</span>
+        </button>
+        {projects.map((project) =>
+          project.thumb ? (
+            <button
+              key={project.id}
+              type="button"
+              role="radio"
+              aria-checked={chosen === project.id}
+              aria-label={`Cover: ${project.title}`}
+              onClick={() => pick(project.id)}
+              className={`${tile} ${ring(chosen === project.id)}`}
+            >
+              <img src={project.thumb} alt="" className="h-full w-full object-cover" />
+            </button>
+          ) : null,
+        )}
+      </div>
+    </div>
   );
 }
 

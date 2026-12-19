@@ -124,7 +124,13 @@ export type DesignDoc = {
 
 export type ProjectRecord = DesignDoc & { thumb: string };
 
-export type Folder = { id: string; name: string; createdAt: number };
+export type Folder = {
+  id: string;
+  name: string;
+  createdAt: number;
+  /** A design in the folder whose picture is the folder's cover; missing = the first designs side by side. */
+  coverId?: string | null;
+};
 
 /** A saved, reusable piece (an element, a block or an uploaded SVG), shared by all designs. */
 export type LibraryItem = {
