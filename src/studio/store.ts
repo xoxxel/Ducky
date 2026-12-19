@@ -68,6 +68,8 @@ type StudioState = {
   showRecent: () => void;
   createFolder: (name: string) => string;
   renameFolder: (id: string, name: string) => void;
+  /** null goes back to the first designs side by side. */
+  setFolderCover: (id: string, coverId: string | null) => void;
   deleteFolder: (id: string) => void;
   moveProject: (id: string, folderId: string | null) => Promise<void>;
   renameProject: (id: string, title: string) => Promise<void>;
@@ -632,6 +634,12 @@ export const useStudio = create<StudioState>((set, get) => {
       const clean = name.trim().slice(0, 40);
       if (!clean) return;
       saveFolders(get().folders.map((folder) => (folder.id === id ? { ...folder, name: clean } : folder)));
+    },
+
+    setFolderCover: (id, coverId) => {
+      const folder = get().folders.find((item) => item.id === id);
+      if (!folder || (folder.coverId ?? null) === coverId) return;
+      saveFolders(get().folders.map((item) => (item.id === id ? { ...item, coverId } : item)));
     },
 
     deleteFolder: (id) => {
