@@ -6,12 +6,15 @@
  */
 import { create } from "zustand";
 import { cropPicture, readPasscode, requestPicture, savePasscode } from "@/features/ai-image/client";
-import type { Tone, Use } from "@/features/ai-image/context";
+import { describeDesign, type Tone, type Use } from "@/features/ai-image/context";
 import { fetchImage } from "@/studio/fetch-image";
 import { checkPost, postSlideId, type PostPicture } from "@/studio/kardano/post-file";
 import { DEFAULT_THEME, THEMES, type Theme } from "@/studio/kardano/posts";
+import { whenDecoded } from "@/studio/images";
+import { measure } from "@/studio/render";
 import { shrinkPicture, useStudio } from "@/studio/store";
 import type { DesignDoc, Layer, ProjectRecord, TextLayer } from "@/studio/types";
+import { applyBackground, applyStyle, describeDesigns, findLayer, styleProblems, type BackgroundArgs, type StyleArgs } from "./edits.ts";
 import { ARGUMENTS, MAX_PICTURES, MAX_STEPS, type PictureBackground, type ToolName } from "./tools.ts";
 
 const API = `${import.meta.env?.VITE_DUCKY_API_URL ?? ""}/api/ai/agent`;
@@ -233,14 +236,7 @@ function textLayers(layers: Layer[]): TextLayer[] {
 }
 
 function describe(scope: Scope): string {
-  const designs = designsIn(scope).map((design) => ({
-    id: design.id,
-    title: design.title,
-    size: `${design.width}x${design.height}`,
-    texts: textLayers(design.layers)
-      .filter((layer) => layer.text.trim())
-      .map((layer) => ({ id: layer.id, text: layer.text.slice(0, 600) })),
-  }));
+  const designs = describeDesigns(designsIn(scope));
   return JSON.stringify({ [scope.kind === "folder" ? "project" : "design"]: scopeName(scope), working_on: scope.kind === "folder" ? "a project (folder)" : "one design", designs });
 }
 
@@ -333,6 +329,52 @@ async function slidePicture(run: Run, slide: SlideInput, laid: Record<string, un
   }
 }
 
+/** A background look: the picture is the backdrop, so the design's own texts stay readable on it. */
+const BACKDROP_LOOK =
+  'A realistic, high-end photograph of "{subject}" that fills the whole frame edge to edge, made as the background of a social media design: one calm, uncluttered scene with soft detail and gentle light, its colors in harmony with {primary}. {space}';
+
+/** Makes a picture for the whole design (`layerId` null) or for one image layer, and puts it in place. */
+async function designPicture(run: Run, designId: string, layerId: string | null, subject: string, dim?: number): Promise<string> {
+  if (run.pictures >= MAX_PICTURES) throw new ToolError(`No picture was made; at most ${MAX_PICTURES} are made per request.`);
+  const design = own(run, designId);
+  const target = layerId ? ({ kind: "layer", id: layerId } as const) : ({ kind: "canvas" } as const);
+  const layer = layerId ? findLayer(design, layerId) : null;
+  if (layerId && layer?.type !== "image") throw new ToolError(`There is no image layer “${layerId}” in that design.`);
+  // A layer without a height takes its picture's shape, so the picture must be loaded to measure it.
+  if (layer?.type === "image" && !layer.height && layer.src) await whenDecoded(layer.src);
+  const context = describeDesign(design, measure, target, null);
+  const cutout = !!(layer?.type === "image" && layer.ai?.cutout);
+  run.pictures += 1;
+  doing("picture", layerId ? `Making a new picture for ${named(design.title)}` : `Making the background of ${named(design.title)}`, context.width / context.height);
+  const blob = await requestPicture(
+    { skill: "auto", ...(!layerId && { look: BACKDROP_LOOK }), cutout, subject: subject.slice(0, 500), context: layerId ? context : { ...context, freeArea: { x: 0, y: 0, w: 1, h: 1 } } },
+    run.passcode,
+    run.signal,
+  );
+  doing("working", "Putting the picture in place");
+  const { src } = await cropPicture(blob, { width: context.width, height: context.height }, cutout ? null : context.mainColor);
+  const picture = await shrinkPicture(src);
+  // Read again: the design may have changed while the picture was made.
+  const copy = structuredClone(own(run, designId));
+  await keep(run, copy);
+  if (layerId) {
+    const slot = findLayer(copy, layerId);
+    if (slot?.type !== "image") throw new ToolError("That image layer is gone.");
+    slot.src = picture;
+    // The same size as before, now fixed: the new picture was cut to it.
+    slot.height = context.height;
+    delete slot.svgColors;
+    delete slot.tint;
+    delete slot.icon;
+    slot.ai = { ...(slot.ai ?? { skill: "auto" }), subject };
+  } else {
+    copy.background = { ...copy.background, image: picture, dim: dim ?? (copy.background.image ? copy.background.dim : 0.35) };
+  }
+  const { thumb: _thumb, ...doc } = copy;
+  await useStudio.getState().putDesign({ ...doc, updatedAt: Date.now() });
+  return layerId ? `Made a new picture for ${named(design.title)}` : `Made a background picture for ${named(design.title)}`;
+}
+
 /** Where a post of `count` slides goes in the project: slide N takes the place of slide N. */
 function postIds(scope: Scope, count: number) {
   const folderId = scope.id;
@@ -407,17 +449,59 @@ function check(scope: Scope, call: ToolCall): Checked {
   const args = parsed.data as Record<string, unknown>;
   const where = scope.kind === "folder" ? "project" : "conversation";
   if ((name === "rename_project" || name === "write_post") && scope.kind !== "folder") return { call, error: `Error: ${name} only works on a whole project, not on one design.` };
-  if (name === "rename_design" || name === "edit_text") {
+  if (typeof args.design_id === "string") {
     const design = designsIn(scope).find((item) => item.id === args.design_id);
     if (!design) return { call, error: `Error: there is no design “${String(args.design_id)}” in this ${where}. Use the ids from the project JSON.` };
     if (name === "edit_text" && !textLayers(design.layers).some((layer) => layer.id === args.layer_id)) return { call, error: `Error: there is no text layer “${String(args.layer_id)}” in that design.` };
+    if (name === "style_layer" || name === "regenerate_picture") {
+      const layer = findLayer(design, String(args.layer_id));
+      if (!layer) return { call, error: `Error: there is no layer “${String(args.layer_id)}” in that design.` };
+      if (name === "regenerate_picture" && layer.type !== "image") return { call, error: `Error: “${String(args.layer_id)}” is not an image layer.` };
+      const problems = name === "style_layer" ? styleProblems(layer, args as StyleArgs) : [];
+      if (problems.length) return { call, error: `Error: ${problems.join("; ")}.` };
+    }
   }
   return { call, name, args };
 }
 
 const generated = (slides: { image?: { url?: string; generate?: string } }[]) => slides.filter((slide) => slide.image?.generate?.trim()).length;
 
-const WORKING: Record<ToolName, string> = { rename_project: "Renaming the project", rename_design: "Renaming a design", edit_text: "Changing the text", write_post: "Writing the slides" };
+const WORKING: Record<ToolName, string> = {
+  rename_project: "Renaming the project",
+  rename_design: "Renaming a design",
+  edit_text: "Changing the text",
+  write_post: "Writing the slides",
+  style_layer: "Changing colors",
+  set_background: "Changing the background",
+  generate_background: "Making a background picture",
+  regenerate_picture: "Making a new picture",
+};
+
+/** Tools that make a picture with each call. */
+const PICTURE_TOOLS = new Set<ToolName>(["generate_background", "regenerate_picture"]);
+
+/** A style change in words, for the plan. */
+function styleWords(args: Record<string, unknown>): string {
+  const words: Record<string, (value: unknown) => string> = {
+    color: (value) => `text color ${value}`,
+    fill: (value) => (value === null ? "no fill" : `fill ${value}`),
+    bg: (value) => (value === null ? "no color behind the text" : `color behind the text ${value}`),
+    opacity: (value) => `opacity ${Math.round(Number(value) * 100)}%`,
+    hidden: (value) => (value ? "hidden" : "shown"),
+    stroke: (value) => `outline ${value}`,
+    stroke_width: (value) => `outline ${value}px`,
+    kind: (value) => (value === "gradient" ? "gradient" : "one color"),
+    color2: (value) => `second color ${value}`,
+    angle: (value) => `angle ${value}°`,
+    dim: (value) => `darkened ${Math.round(Number(value) * 100)}%`,
+    remove_picture: (value) => (value ? "picture removed" : ""),
+  };
+  return Object.entries(args)
+    .filter(([key, value]) => value !== undefined && words[key])
+    .map(([key, value]) => (key === "color" && args.kind !== undefined ? `color ${value}` : words[key]!(value)))
+    .filter(Boolean)
+    .join(", ");
+}
 
 const PICTURE_LABEL: Record<PictureBackground, string> = { slide: "Picture on the slide’s color", scene: "Picture in a setting", none: "Cut-out picture" };
 
@@ -439,6 +523,24 @@ function describePlan(scope: Scope, calls: Checked[]): Pending {
       case "edit_text": {
         const layer = design ? textLayers(design.layers).find((item) => item.id === args.layer_id) : undefined;
         items.push({ text: `Change a text in ${named(design?.title ?? "")}`, detail: `${clip(layer?.text ?? "")}\n→ ${clip(String(args.text))}` });
+        break;
+      }
+      case "style_layer": {
+        const layer = design ? findLayer(design, String(args.layer_id)) : null;
+        items.push({ text: `Restyle ${named(layer?.name ?? String(args.layer_id))} in ${named(design?.title ?? "")}`, detail: styleWords(args) });
+        break;
+      }
+      case "set_background":
+        items.push({ text: `Change the background of ${named(design?.title ?? "")}`, detail: styleWords(args) });
+        break;
+      case "generate_background":
+        items.push({ text: `Make a background picture for ${named(design?.title ?? "")}`, detail: clip(String(args.subject), 160) });
+        pictures += 1;
+        break;
+      case "regenerate_picture": {
+        const layer = design ? findLayer(design, String(args.layer_id)) : null;
+        items.push({ text: `Make a new picture for ${named(layer?.name ?? String(args.layer_id))} in ${named(design?.title ?? "")}`, detail: clip(String(args.subject), 160) });
+        pictures += 1;
         break;
       }
       case "write_post": {
@@ -498,6 +600,38 @@ async function carryOut(run: Run, name: ToolName, args: Record<string, unknown>)
         const slides = args.slides as Record<string, unknown>[];
         const result = await writePost(run, slides);
         return { result, line: `Laid out ${slides.length} slides` };
+      }
+      case "style_layer": {
+        const design = own(run, String(args.design_id));
+        const copy = structuredClone(design);
+        const layer = findLayer(copy, String(args.layer_id));
+        if (!layer) throw new ToolError(`There is no layer “${String(args.layer_id)}” in that design.`);
+        const { design_id: _design, layer_id: _layer, ...style } = args;
+        const changed = applyStyle(layer, style as StyleArgs);
+        if (!changed.length) return { result: "It already looked so; nothing changed.", line: "" };
+        await keep(run, design);
+        const { thumb: _thumb, ...doc } = copy;
+        await studio.putDesign({ ...doc, updatedAt: Date.now() });
+        return { result: `Done: ${changed.join(", ")}.`, line: `Restyled ${named(layer.name)} in ${named(design.title)}` };
+      }
+      case "set_background": {
+        const design = own(run, String(args.design_id));
+        const copy = structuredClone(design);
+        const { design_id: _design, ...change } = args;
+        const changed = applyBackground(copy, change as BackgroundArgs);
+        if (!changed.length) return { result: "The background already looked so; nothing changed.", line: "" };
+        await keep(run, design);
+        const { thumb: _thumb, ...doc } = copy;
+        await studio.putDesign({ ...doc, updatedAt: Date.now() });
+        return { result: `Done: ${changed.join(", ")}.`, line: `Changed the background of ${named(design.title)}` };
+      }
+      case "generate_background": {
+        const line = await designPicture(run, String(args.design_id), null, String(args.subject), args.dim as number | undefined);
+        return { result: "Done.", line };
+      }
+      case "regenerate_picture": {
+        const line = await designPicture(run, String(args.design_id), String(args.layer_id), String(args.subject));
+        return { result: "Done.", line };
       }
     }
   } catch (error) {
@@ -585,6 +719,10 @@ export async function sendToAgent(text: string, passcodeTyped?: string) {
       for (const checked of calls) {
         if ("error" in checked) {
           messages = [...messages, { role: "tool", tool_call_id: checked.call.id, content: checked.error }];
+          continue;
+        }
+        if (decision.kind === "apply-without-pictures" && PICTURE_TOOLS.has(checked.name)) {
+          messages = [...messages, { role: "tool", tool_call_id: checked.call.id, content: "Not done: the user chose to apply the plan without pictures, so no picture was made." }];
           continue;
         }
         const strip = decision.kind === "apply-without-pictures" && Array.isArray(checked.args.slides) && generated(checked.args.slides as { image?: { generate?: string } }[]) > 0;

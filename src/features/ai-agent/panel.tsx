@@ -1,7 +1,8 @@
 /** The assistant's conversation about one project or one design. */
-import { ArrowUp, Check, ChevronDown, CircleHelp, History, ImageOff, Plus, RotateCcw, Sparkles, Square, Trash2, X } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, CircleHelp, Copy, History, ImageOff, Plus, RotateCcw, Sparkles, Square, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Elapsed } from "@/features/ai-image/elapsed";
+import { plainText, splitBlocks } from "./blocks.ts";
 import { answerPlan, chatsAbout, closeAgent, deleteChat, newChat, openChat, replyToPlan, scopeName, sendToAgent, stopAgent, undoAgent, useAgent, type Activity, type Pending, type Scope } from "./session";
 import "@/features/ai-image/stage.css";
 import "./agent.css";
@@ -150,9 +151,11 @@ export function AgentPanel() {
                       <Check className="mt-0.5 size-3.5 shrink-0 text-accent" aria-hidden="true" />
                       {line.text}
                     </p>
+                  ) : line.kind === "assistant" ? (
+                    <AssistantMessage text={line.text} />
                   ) : (
-                    <p dir="auto" className={`max-w-[92%] whitespace-pre-wrap text-sm leading-relaxed ${line.kind === "error" ? "text-danger" : "text-fg"}`}>
-                      {line.kind === "assistant" ? withBold(line.text) : line.text}
+                    <p dir="auto" className="max-w-[92%] whitespace-pre-wrap text-sm leading-relaxed text-danger">
+                      {line.text}
                     </p>
                   )}
                 </li>
@@ -237,6 +240,89 @@ export function AgentPanel() {
 /** The model writes **bold** in its answers; show it as bold, not as stars. */
 function withBold(text: string) {
   return text.split(/\*\*(.+?)\*\*/g).map((part, index) => (index % 2 ? <strong key={index} className="font-semibold">{part}</strong> : part));
+}
+
+/** Copies text, also where the Clipboard API is missing or refused (some Android web views). */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.append(area);
+    area.select();
+    let done = false;
+    try {
+      done = document.execCommand("copy");
+    } catch {
+      done = false;
+    }
+    area.remove();
+    return done;
+  }
+}
+
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1600);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        void copyText(text).then((done) => {
+          if (done) setCopied(true);
+          else useStudio.getState().showToast("Couldn’t copy. Select the text and copy it by hand.");
+        })
+      }
+      className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-medium text-muted transition-colors hover:bg-bg hover:text-fg"
+      aria-label={copied ? "Copied" : label}
+    >
+      {copied ? <Check className="size-3.5 text-accent" aria-hidden="true" /> : <Copy className="size-3.5" aria-hidden="true" />}
+      {copied ? "Copied" : "Copy"}
+    </button>
+  );
+}
+
+/** The assistant's words: prose, and ``` blocks as boxes to copy. */
+function AssistantMessage({ text }: { text: string }) {
+  const blocks = splitBlocks(text);
+  const hasBox = blocks.some((block) => block.kind === "code");
+  return (
+    <div className="flex w-full max-w-[92%] flex-col gap-2">
+      {blocks.map((block, index) =>
+        block.kind === "text" ? (
+          <p key={index} dir="auto" className="whitespace-pre-wrap text-sm leading-relaxed text-fg">
+            {withBold(block.text)}
+          </p>
+        ) : (
+          <div key={index} className="overflow-hidden rounded-xl bg-elevated ring-1 ring-inset ring-line">
+            <div className="flex items-center justify-between gap-2 border-b border-line py-0.5 ps-3 pe-1">
+              <span dir="auto" className="truncate text-[11px] text-faint">
+                {block.label || "Text"}
+              </span>
+              <CopyButton text={block.text} label="Copy this text" />
+            </div>
+            <pre dir="auto" className="max-h-72 overflow-auto whitespace-pre-wrap break-words px-3 py-2.5 font-sans text-[13px] leading-relaxed text-fg select-text">
+              {block.text}
+            </pre>
+          </div>
+        ),
+      )}
+      {!hasBox && text.length > 280 ? (
+        <div className="-ms-1.5 flex">
+          <CopyButton text={plainText(text)} label="Copy the whole answer" />
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 /** The changes the model wants to make, waiting for the user's OK. */
