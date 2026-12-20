@@ -57,6 +57,9 @@ export const FONT_FAMILIES = [
   variable({ name: "Abar Low", label: "Abar Low", script: "Persian", style: "Display", sample: FA_DISPLAY, defaultWeight: 600 }, 400, 1000),
   variable({ name: "Abar Mid", label: "Abar Mid", script: "Persian", style: "Display", sample: FA_DISPLAY, defaultWeight: 600 }, 400, 1000),
   variable({ name: "Abar High", label: "Abar High", script: "Persian", style: "Display", sample: FA_DISPLAY, defaultWeight: 600 }, 400, 1000),
+  variable({ name: "Mikhak", label: "Mikhak", script: "Persian", style: "Sans", sample: FA_SAMPLE, defaultWeight: 400 }, 100, 900),
+  fixed({ name: "Tanha", label: "Tanha", script: "Persian", style: "Display", sample: FA_DISPLAY, weights: [400], defaultWeight: 400 }),
+  fixed({ name: "Digi Hilan", label: "Digi Hilan", script: "Persian", style: "Display", sample: FA_DISPLAY, weights: [700], defaultWeight: 700 }),
   variable({ name: "Satoshi", label: "Satoshi", script: "Latin", style: "Sans", sample: "Design 123", defaultWeight: 400 }, 300, 900),
   fixed({ name: "Oddval", label: "Oddval", script: "Latin", style: "Display", sample: "Design 123", weights: [600], defaultWeight: 600 }),
 ];
