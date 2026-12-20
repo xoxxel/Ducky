@@ -80,7 +80,7 @@
       "properties": {
         "type": { "const": "text" },
         "text": { "type": "string" },
-        "font": { "enum": ["IRANSans", "Yekan Bakh", "Lahzeh", "Morabba", "Abar Low", "Abar Mid", "Abar High", "Satoshi", "Oddval"] },
+        "font": { "enum": ["IRANSans", "Yekan Bakh", "Lahzeh", "Morabba", "Abar Low", "Abar Mid", "Abar High", "Mikhak", "Tanha", "Digi Hilan", "Satoshi", "Oddval"] },
         "weight": { "type": "number", "minimum": 1, "maximum": 1000 },
         "size": { "type": "number", "minimum": 1 },
         "lineHeight": { "type": "number" },

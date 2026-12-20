@@ -165,6 +165,9 @@ the design. `rotation` is in **radians** (0.26 ≈ 15°). These apply to every l
 | `Lahzeh` | Persian + Latin | 100–900 | Body text, friendly |
 | `Morabba` | Persian | 200–950 | Bold titles |
 | `Abar Low`, `Abar Mid`, `Abar High` | Persian | 400–1000 | Display titles |
+| `Mikhak` | Persian + Latin | 100–900 | Body text, titles |
+| `Tanha` | Persian + Latin | 400 | Light display titles |
+| `Digi Hilan` | Persian + Latin | 700 | Bold display titles |
 | `Satoshi` | Latin | 300–900 | Latin titles and text |
 | `Oddval` | Latin | 600 | Latin display titles |
 

@@ -137,6 +137,30 @@
   font-display: swap;
 }
 
+@font-face {
+  font-family: "Mikhak";
+  src: url("/fonts/Mikhak-VF.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Tanha";
+  src: url("/fonts/Tanha.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Digi Hilan";
+  src: url("/fonts/DigiHilan-Bold.woff") format("woff");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
 @theme {
   --font-sans: "Satoshi", "IRANSans", ui-sans-serif, system-ui, sans-serif;
 
