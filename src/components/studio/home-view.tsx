@@ -27,7 +27,8 @@ import { parseLoose } from "@/studio/ducky-file";
 import { DocPreview } from "@/components/studio/doc-preview";
 import { FORMATS, formatById } from "@/studio/formats";
 import { TEMPLATES, type Template } from "@/studio/templates";
-import { useStudio } from "@/studio/store";
+import { inSlideOrder } from "@/studio/names";
+import { useStudio, type FolderExportFormat } from "@/studio/store";
 import type { Folder, ProjectRecord } from "@/studio/types";
 import { VERSIONS_KEPT, type Version, type VersionSource } from "@/studio/idb";
 import { openAgent } from "@/features/ai-agent/session";
@@ -43,6 +44,7 @@ export function HomeView() {
   const [creating, setCreating] = useState(false);
   const [actionsFor, setActionsFor] = useState<string | null>(null);
   const [folderEdit, setFolderEdit] = useState<{ id: string | null } | null>(null);
+  const [exportFor, setExportFor] = useState<string | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
   const currentFolder = folders.find((folder) => folder.id === folderId) ?? null;
   const atTop = !showingRecent && !currentFolder;
@@ -198,8 +200,8 @@ export function HomeView() {
                   {visible.length ? (
                     <button
                       type="button"
-                      aria-label={`Export ${currentFolder.name} as a Ducky file`}
-                      onClick={() => void useStudio.getState().exportFolder(currentFolder.id)}
+                      aria-label={`Export ${currentFolder.name}`}
+                      onClick={() => setExportFor(currentFolder.id)}
                       className="flex h-11 items-center gap-1.5 rounded-md px-2.5 text-xs text-muted hover:bg-elevated hover:text-fg"
                     >
                       <FileDown className="size-4" aria-hidden="true" />
@@ -317,7 +319,8 @@ export function HomeView() {
       />
       {creating ? <CreateSheet onClose={() => setCreating(false)} /> : null}
       {actionsFor ? <ProjectActions projectId={actionsFor} onClose={() => setActionsFor(null)} onNewFolder={() => setFolderEdit({ id: null })} /> : null}
-      {folderEdit ? <FolderDialog folderId={folderEdit.id} onClose={() => setFolderEdit(null)} /> : null}
+      {folderEdit ? <FolderDialog folderId={folderEdit.id} onClose={() => setFolderEdit(null)} onExport={(id) => { setFolderEdit(null); setExportFor(id); }} /> : null}
+      {exportFor ? <FolderExport folderId={exportFor} onClose={() => setExportFor(null)} /> : null}
     </div>
   );
 }
@@ -842,7 +845,31 @@ function VersionList({ projectId, onBack, onRestored }: { projectId: string; onB
   );
 }
 
-function FolderDialog({ folderId, onClose }: { folderId: string | null; onClose: () => void }) {
+/** How to export a folder: one editable Ducky file, or a picture of every design. */
+function FolderExport({ folderId, onClose }: { folderId: string; onClose: () => void }) {
+  const folder = useStudio((state) => state.folders.find((item) => item.id === folderId) ?? null);
+  const count = useStudio((state) => state.projects.filter((item) => item.folderId === folderId).length);
+  if (!folder) return null;
+  const pick = (format: FolderExportFormat) => {
+    void useStudio.getState().exportFolder(folder.id, format);
+    onClose();
+  };
+  const where = deviceFilesAvailable() ? `${DEVICE_FOLDER_LABEL}/Exports` : count > 1 ? "one zip" : "one file";
+  return (
+    <Sheet title={`Export “${folder.name}”`} onClose={onClose}>
+      <div className="flex flex-col gap-1 pb-3">
+        <SheetItem icon={<FileDown className="size-4" />} label="Ducky file · stays editable" onClick={() => pick("ducky")} />
+        <SheetItem icon={<ImageIcon className="size-4" />} label="PNG images · best quality" onClick={() => pick("png")} />
+        <SheetItem icon={<FileImage className="size-4" />} label="JPG images · smaller files" onClick={() => pick("jpg")} />
+        <p className="px-3 pt-2 text-xs leading-relaxed text-muted">
+          Images: {designCount(count)}, numbered in slide order, saved to {where}.
+        </p>
+      </div>
+    </Sheet>
+  );
+}
+
+function FolderDialog({ folderId, onClose, onExport }: { folderId: string | null; onClose: () => void; onExport: (id: string) => void }) {
   const folder = useStudio((state) => state.folders.find((item) => item.id === folderId) ?? null);
   const count = useStudio((state) => state.projects.filter((item) => folderId && item.folderId === folderId).length);
   const projects = useStudio((state) => state.projects);
@@ -877,10 +904,7 @@ function FolderDialog({ folderId, onClose }: { folderId: string | null; onClose:
         {folder && count ? (
           <button
             type="button"
-            onClick={() => {
-              void useStudio.getState().exportFolder(folder.id);
-              onClose();
-            }}
+            onClick={() => onExport(folder.id)}
             className="flex h-12 items-center justify-center gap-2 rounded-xl text-sm text-fg ring-1 ring-inset ring-line hover:bg-elevated"
           >
             <FileDown className="size-4 text-muted" aria-hidden="true" />
@@ -954,11 +978,6 @@ function designCount(count: number): string {
   return `${count} design${count === 1 ? "" : "s"}`;
 }
 
-/** Slides named "01 …", "02 …" stay in that order, even after one of them is edited; other folders stay newest first. */
-function inSlideOrder(list: ProjectRecord[]): ProjectRecord[] {
-  if (list.length < 2 || !list.every((project) => /^\d+\s/.test(project.title))) return list;
-  return [...list].sort((a, b) => a.title.localeCompare(b.title, "en", { numeric: true }));
-}
 
 function relativeTime(timestamp: number): string {
   const seconds = Math.max(0, Math.round((Date.now() - timestamp) / 1000));

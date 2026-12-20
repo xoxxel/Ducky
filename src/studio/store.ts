@@ -8,11 +8,14 @@ import {
   parseDucky,
   readDeviceLibrary,
   saveBackup,
+  saveImages,
   writeDesignFile,
   writeLibraryFile,
 } from "@/studio/device-files";
 import { dataUrlToBytes, sameDesign, unpackDucky } from "@/studio/ducky-file";
+import { exportImage, IMAGE_MIME, type ImageFormat } from "@/studio/export";
 import { fetchImage } from "@/studio/fetch-image";
+import { imageFileNames, inSlideOrder } from "@/studio/names";
 import { checkPost, isPostFile } from "@/studio/kardano/post-file";
 import { idbAll, idbDelete, idbPut, idbVersionAdd, idbVersions, type Version, type VersionSource } from "@/studio/idb";
 import { isLight, uid } from "@/studio/palette";
@@ -36,6 +39,7 @@ import type {
 
 export type Sheet = "none" | "layers" | "inspect";
 export type HomeTab = "projects" | "recent";
+export type FolderExportFormat = "ducky" | ImageFormat;
 
 type StudioState = {
   booted: boolean;
@@ -76,7 +80,8 @@ type StudioState = {
   /** Saves every design and folder in one file. */
   backup: () => Promise<void>;
   exportProject: (id: string) => Promise<void>;
-  exportFolder: (id: string) => Promise<void>;
+  /** A folder as one Ducky file (still editable) or as pictures, one per design in slide order. */
+  exportFolder: (id: string, format?: FolderExportFormat) => Promise<void>;
   /** Reads a `.ducky` file: JSON or a zip with assets/, with pictures as paths, links, SVG or data URLs. */
   importFile: (file: Blob) => Promise<void>;
   /** A design's earlier copies, newest first. */
@@ -681,15 +686,32 @@ export const useStudio = create<StudioState>((set, get) => {
       await saveDuckyFile([project], get().folders.filter((folder) => folder.id === project.folderId), project.title);
     },
 
-    exportFolder: async (id) => {
+    exportFolder: async (id, format = "ducky") => {
       const folder = get().folders.find((item) => item.id === id);
       if (!folder) return;
-      const projects = get().projects.filter((item) => item.folderId === id);
+      const projects = inSlideOrder(get().projects.filter((item) => item.folderId === id));
       if (projects.length === 0) {
         get().showToast("This folder is empty.");
         return;
       }
-      await saveDuckyFile(projects, [folder], folder.name);
+      if (format === "ducky") {
+        await saveDuckyFile(projects, [folder], folder.name);
+        return;
+      }
+      const label = format.toUpperCase();
+      get().showToast(`Exporting ${projects.length} ${label} ${projects.length === 1 ? "image" : "images"}…`);
+      try {
+        const names = imageFileNames(projects.map((item) => item.title), format);
+        const files: { name: string; data: Uint8Array; mime: string }[] = [];
+        for (const [index, project] of projects.entries()) {
+          const blob = await exportImage(project, 1, format);
+          files.push({ name: names[index]!, data: new Uint8Array(await blob.arrayBuffer()), mime: IMAGE_MIME[format] });
+        }
+        const where = await saveImages(files, folder.name);
+        get().showToast(`Saved ${where}`);
+      } catch {
+        get().showToast(`Couldn’t export the ${label} images.`);
+      }
     },
 
     importFile: async (file) => {
