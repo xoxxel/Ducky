@@ -2,6 +2,7 @@ import { Capacitor, registerPlugin } from "@capacitor/core";
 import { checkDesign } from "@/studio/check";
 import { ASSET_FOLDER, bytesToDataUrl, dataUrlToBytes, mimeOfPath, packDesigns, unpackDucky, withAssetPaths } from "@/studio/ducky-file";
 import { slug } from "@/studio/names";
+import { writeZip } from "@/studio/zip";
 import type { Folder, ProjectRecord } from "@/studio/types";
 
 /**
@@ -33,6 +34,7 @@ const DIR: Directory = "DOCUMENTS";
 const ROOT = "Ducky";
 const DESIGNS = `${ROOT}/Designs`;
 const BACKUPS = `${ROOT}/Backups`;
+const EXPORTS = `${ROOT}/Exports`;
 const ASSETS = `${ROOT}/Assets`;
 const LIBRARY = `${ROOT}/library.json`;
 
@@ -250,6 +252,35 @@ export async function writeLibraryFile(folders: Folder[]): Promise<void> {
  * Saves designs as one `.ducky` file: a full backup, a folder or a single design. On the phone
  * it goes to Documents/Ducky/Backups and the location is returned; in a browser it downloads.
  */
+/**
+ * Saves pictures of a folder's designs. On the Android app they go, one file each, to
+ * Documents/Ducky/Exports/<folder>-<time>/. In a browser one picture downloads as it is and
+ * several download together as a zip.
+ */
+export async function saveImages(files: { name: string; data: Uint8Array; mime: string }[], baseName: string): Promise<string> {
+  const stamp = new Date().toISOString().slice(0, 16).replace("T", "_").replace(":", "-");
+  const folder = `${slug(baseName)}-${stamp}`;
+  if (deviceFilesAvailable()) {
+    await ensurePermission();
+    for (const file of files) {
+      await Filesystem.writeFile({ path: `${EXPORTS}/${folder}/${file.name}`, data: bytesToDataUrl(file.data, file.mime).split(",")[1]!, directory: DIR, recursive: true });
+    }
+    return `${DEVICE_FOLDER_LABEL}/Exports/${folder}`;
+  }
+  const single = files.length === 1 ? files[0]! : null;
+  const name = single ? single.name : `${folder}.zip`;
+  const blob = single
+    ? new Blob([single.data as BlobPart], { type: single.mime })
+    : new Blob([writeZip(files) as BlobPart], { type: "application/zip" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return name;
+}
+
 export async function saveBackup(projects: ProjectRecord[], folders: Folder[], baseName: string): Promise<string> {
   const stamp = new Date().toISOString().slice(0, 16).replace("T", "_").replace(":", "-");
   const name = `${slug(baseName)}-${stamp}.ducky`;
